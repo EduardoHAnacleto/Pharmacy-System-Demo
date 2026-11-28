@@ -1,10 +1,13 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using OpenTelemetry.Metrics;
@@ -13,6 +16,7 @@ using OpenTelemetry.Trace;
 using Serilog;
 using StackExchange.Redis;
 using Storefront.Api.Data;
+using Storefront.Api.Demo;
 using Storefront.Api.Hubs;
 using Storefront.Api.Infrastructure;
 using Storefront.Api.Options;
@@ -32,8 +36,12 @@ builder.Host.UseSerilog((context, loggerConfiguration) =>
 // ===============================
 // CONFIGURATION
 // ===============================
+// The Portfolio environment is a self-contained public demo: EF Core InMemory
+// instead of MySQL, seeded data, periodic resets. See Demo/PortfolioEnvironment.cs.
+var isPortfolio = builder.Environment.IsPortfolio();
+
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
+if (!isPortfolio && string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
         "ConnectionStrings:DefaultConnection is not configured. Set the "
@@ -51,6 +59,19 @@ if (string.IsNullOrWhiteSpace(redisConnectionString))
 // Comma-separated list, e.g. "https://shop.example.com,http://localhost:5173".
 var allowedOrigins = (builder.Configuration["Cors:AllowedOrigins"] ?? string.Empty)
     .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+// The demo should start with nothing but `docker compose up`, so without a
+// configured key it signs with a random one. Tokens then die with the process,
+// which the InMemory database does anyway.
+var generatedDemoSigningKey = false;
+if (isPortfolio && (builder.Configuration["Jwt:SigningKey"]?.Length ?? 0) < 32)
+{
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["Jwt:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)),
+    });
+    generatedDemoSigningKey = true;
+}
 
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
                  ?? new JwtOptions();
@@ -147,6 +168,31 @@ builder.Services.AddSingleton<IPromotionImageStorage, PromotionImageStorage>();
 
 // Records status transitions and reconciles missing image files.
 builder.Services.AddHostedService<PromotionMaintenanceService>();
+
+if (isPortfolio)
+{
+    builder.Services.Configure<DemoOptions>(
+        builder.Configuration.GetSection(DemoOptions.SectionName));
+    builder.Services.AddHostedService<DemoResetService>();
+
+    // Behind Cloudflare Tunnel every request arrives from the tunnel container,
+    // whose address on the Docker network is not known ahead of time. Without
+    // this, all visitors would share one IP and one login rate-limit bucket.
+    // Safe only because the demo API is never published directly: its sole
+    // ingress is the tunnel (or 127.0.0.1 locally).
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownNetworks.Clear();
+        options.KnownProxies.Clear();
+
+        // Cloudflare overwrites CF-Connecting-IP with the real client address,
+        // which makes it the trustworthy header to use behind the tunnel.
+        var clientIpHeader = builder.Configuration["ReverseProxy:ClientIpHeader"];
+        if (!string.IsNullOrWhiteSpace(clientIpHeader))
+            options.ForwardedForHeaderName = clientIpHeader;
+    });
+}
 
 // ===============================
 // OBSERVABILITY
@@ -302,27 +348,55 @@ builder.Services.AddCors(options =>
 // startup instead of a retried query.
 var serverVersion = builder.Configuration["Database:ServerVersion"] ?? "8.0";
 
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseMySql(
-        connectionString,
-        ServerVersion.Parse(serverVersion),
-        mysqlOptions =>
-        {
-            mysqlOptions.EnableRetryOnFailure(
-                maxRetryCount: 10,
-                maxRetryDelay: TimeSpan.FromSeconds(30),
-                errorNumbersToAdd: null
-            );
-            mysqlOptions.CommandTimeout(60);
-        }
-    )
-);
+if (isPortfolio)
+{
+    var demoDatabaseName =
+        builder.Configuration[$"{DemoOptions.SectionName}:DatabaseName"] ?? "pharmacy-demo";
+
+    // InMemory has no transactions; the code that opens one only needs it to be
+    // a no-op here, so the warning that would otherwise throw is ignored.
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options
+            .UseInMemoryDatabase(demoDatabaseName)
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
+}
+else
+{
+    builder.Services.AddDbContext<AppDbContext>(options =>
+        options.UseMySql(
+            // Non-null: the guard at the top only lets an empty value through
+            // in the Portfolio environment, which never reaches this branch.
+            connectionString!,
+            ServerVersion.Parse(serverVersion),
+            mysqlOptions =>
+            {
+                mysqlOptions.EnableRetryOnFailure(
+                    maxRetryCount: 10,
+                    maxRetryDelay: TimeSpan.FromSeconds(30),
+                    errorNumbersToAdd: null
+                );
+                mysqlOptions.CommandTimeout(60);
+            }
+        )
+    );
+}
 
 var app = builder.Build();
+
+if (generatedDemoSigningKey)
+{
+    app.Logger.LogWarning(
+        "Jwt:SigningKey is not set; generated a random key for this demo process. "
+        + "Sessions will not survive a restart.");
+}
 
 // ===============================
 // PIPELINE
 // ===============================
+// Before everything else, so rate limiting and logging see the real client.
+if (isPortfolio)
+    app.UseForwardedHeaders();
+
 // First in the pipeline so it also catches failures from the middleware below.
 app.UseExceptionHandler();
 
@@ -332,7 +406,8 @@ app.UseRouting();
 app.UseCors("FrontendPolicy");
 app.UseStaticFiles();
 
-if (app.Environment.IsDevelopment())
+// Also in the demo: the API reference is part of what a visitor comes to see.
+if (app.Environment.IsDevelopment() || isPortfolio)
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -360,7 +435,10 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
     Predicate = check => check.Tags.Contains("ready"),
 });
 
-await DatabaseSeeder.SeedAsync(app.Services);
+if (isPortfolio)
+    await DemoDatabase.InitializeAsync(app.Services);
+else
+    await DatabaseSeeder.SeedAsync(app.Services);
 
 // Links promotions created before the media library existed to an asset, which
 // requires hashing files on disk and so cannot be a SQL migration.

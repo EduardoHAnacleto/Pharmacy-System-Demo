@@ -183,9 +183,26 @@ namespace Storefront.Api.Services
             // Purge only what has been aggregated.
             var cutoff = DateTime.UtcNow.AddDays(-retentionDays);
 
-            var purged = await context.AnalyticsEvents
-                .Where(e => e.OccurredAt < cutoff)
-                .ExecuteDeleteAsync(ct);
+            int purged;
+
+            if (context.Database.IsInMemory())
+            {
+                // The Portfolio demo's InMemory provider has no set-based delete.
+                // Its data set is small, so loading the rows first costs nothing.
+                var expired = await context.AnalyticsEvents
+                    .Where(e => e.OccurredAt < cutoff)
+                    .ToListAsync(ct);
+
+                context.AnalyticsEvents.RemoveRange(expired);
+                await context.SaveChangesAsync(ct);
+                purged = expired.Count;
+            }
+            else
+            {
+                purged = await context.AnalyticsEvents
+                    .Where(e => e.OccurredAt < cutoff)
+                    .ExecuteDeleteAsync(ct);
+            }
 
             if (purged > 0)
                 _logger.LogInformation("Purged {Count} raw analytics events past retention.", purged);
