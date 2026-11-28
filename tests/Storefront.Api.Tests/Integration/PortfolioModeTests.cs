@@ -1,13 +1,19 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Storefront.Api.Data;
 using Storefront.Api.Demo;
 using Storefront.Api.DTOs.Auth;
 using Testcontainers.Redis;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Storefront.Api.Tests.Integration;
 
@@ -51,6 +57,7 @@ public class PortfolioFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Demo:DatabaseName", $"tests-{Guid.NewGuid():N}");
         // Resets are driven explicitly by the tests below.
         builder.UseSetting("Demo:ResetIntervalHours", "0");
+        builder.UseSetting("Demo:RetireAfterSeconds", "2");
         builder.UseSetting("RateLimit:LoginPermitLimit", "10000");
     }
 
@@ -79,8 +86,13 @@ public class PortfolioModeTests
         "/api/v1/item-promotions/active?page=1&pageSize=50&timeZone=Pacific/Auckland";
 
     private readonly PortfolioFixture _fixture;
+    private readonly ITestOutputHelper _output;
 
-    public PortfolioModeTests(PortfolioFixture fixture) => _fixture = fixture;
+    public PortfolioModeTests(PortfolioFixture fixture, ITestOutputHelper output)
+    {
+        _fixture = fixture;
+        _output = output;
+    }
 
     [SkippableFact]
     public async Task Startup_SeedsTheDemoShopWithoutADatabaseServer()
@@ -156,6 +168,109 @@ public class PortfolioModeTests
         Assert.Equal(6, names.Count);
     }
 
+    /// <summary>
+    /// Readers running flat out while resets happen must never see the store
+    /// empty or half-seeded: every read is answered from a complete database.
+    /// </summary>
+    /// <remarks>
+    /// Three kinds of read, because the cache can hide a gap: the promotion list
+    /// goes through Redis, while sign-in (users) and the insights funnel (orders)
+    /// always read the database.
+    /// </remarks>
+    [SkippableFact]
+    public async Task Reset_NeverExposesAnEmptyOrHalfSeededStore()
+    {
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = _fixture.CreateClient();
+
+        var token = await SignInAsync(client);
+        var expectedPromotions = await LivePromotionCountAsync(client);
+        Assert.True(expectedPromotions > 0);
+
+        var failures = new ConcurrentQueue<string>();
+        var reads = 0;
+        using var stop = new CancellationTokenSource();
+
+        async Task ReadContinuously()
+        {
+            using var reader = _fixture.CreateClient();
+
+            while (!stop.IsCancellationRequested)
+            {
+                var promotions = await LivePromotionCountAsync(reader);
+                if (promotions != expectedPromotions)
+                    failures.Enqueue($"{promotions} live promotions instead of {expectedPromotions}");
+
+                var login = await reader.PostAsJsonAsync("/api/v1/auth/login", DemoAccount);
+                if (login.StatusCode != HttpStatusCode.OK)
+                    failures.Enqueue($"sign-in returned {(int)login.StatusCode}");
+
+                using var funnelRequest = new HttpRequestMessage(
+                    HttpMethod.Get, "/api/v1/analytics/funnel?from=2000-01-01&to=2100-01-01");
+                funnelRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                var funnel = await reader.SendAsync(funnelRequest);
+                using var funnelBody = await JsonDocument.ParseAsync(await funnel.Content.ReadAsStreamAsync());
+                var orders = funnelBody.RootElement.TryGetProperty("orders", out var o) ? o.GetInt32() : -1;
+                if (orders <= 0)
+                    failures.Enqueue($"insights reported {orders} orders");
+
+                Interlocked.Add(ref reads, 3);
+            }
+        }
+
+        const int Resets = 5;
+        var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(ReadContinuously)).ToList();
+
+        for (var i = 0; i < Resets; i++)
+            await DemoDatabase.ResetAsync(_fixture.Services);
+
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+
+        _output.WriteLine($"{reads} reads overlapped {Resets} resets; {failures.Count} saw an incomplete store.");
+        Assert.True(reads >= 30, $"Only {reads} reads overlapped the resets.");
+        Assert.True(
+            failures.IsEmpty,
+            $"{failures.Count} of {reads} reads saw an incomplete store, e.g.: "
+            + string.Join("; ", failures.Distinct().Take(5)));
+    }
+
+    [SkippableFact]
+    public async Task Reset_KeepsThePreviousStoreReadableThenRetiresIt()
+    {
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+
+        var state = _fixture.Services.GetRequiredService<DemoDatabaseState>();
+        var previous = state.ActiveName;
+
+        await DemoDatabase.ResetAsync(_fixture.Services);
+
+        Assert.NotEqual(previous, state.ActiveName);
+
+        // Still whole right after the swap: a request that resolved it just before
+        // finishes against complete data.
+        Assert.True(await UserCountAsync(previous) > 0);
+
+        // Deleted once the grace period (2 s in this fixture) has passed.
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (await UserCountAsync(previous) > 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(250);
+
+        Assert.Equal(0, await UserCountAsync(previous));
+    }
+
+    [Fact]
+    public async Task Readiness_IsUnhealthyUntilTheFirstSeedIsActive()
+    {
+        var unseeded = new DemoDatabaseState(Microsoft.Extensions.Options.Options.Create(new DemoOptions()));
+
+        var result = await new DemoDataHealthCheck(unseeded)
+            .CheckHealthAsync(new HealthCheckContext());
+
+        Assert.False(unseeded.IsSeeded);
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+    }
+
     [SkippableFact]
     public async Task Swagger_IsPublishedInTheDemo()
     {
@@ -165,6 +280,38 @@ public class PortfolioModeTests
         var response = await client.GetAsync("/swagger/v1/swagger.json");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task<int> UserCountAsync(string databaseName)
+    {
+        using var scope = _fixture.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<DemoDatabaseTarget>().Name = databaseName;
+
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.CountAsync();
+    }
+
+    private static readonly object DemoAccount = new { username = "demo", password = "portfolio-demo" };
+
+    private static async Task<string> SignInAsync(HttpClient client)
+    {
+        var login = await client.PostAsJsonAsync("/api/v1/auth/login", DemoAccount);
+        login.EnsureSuccessStatusCode();
+
+        return (await login.Content.ReadFromJsonAsync<AuthResultDto>())!.AccessToken;
+    }
+
+    private static async Task<int> LivePromotionCountAsync(HttpClient client)
+    {
+        var response = await client.GetAsync(ActivePromotions);
+
+        // 204 is how the API reports an empty page.
+        if (response.StatusCode == HttpStatusCode.NoContent)
+            return 0;
+
+        response.EnsureSuccessStatusCode();
+        using var page = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+
+        return page.RootElement.GetProperty("items").GetArrayLength();
     }
 
     private static async Task<List<string>> CategoryNamesAsync(HttpClient client)
