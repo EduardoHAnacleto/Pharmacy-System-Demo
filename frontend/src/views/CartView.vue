@@ -19,7 +19,7 @@
         >
           <div class="d-flex align-items-center gap-3">
             <img
-              :src="item.imageUrl"
+              :src="apiUrl(item.imageUrl)"
               :alt="item.name"
               class="rounded"
               style="width: 80px; height: 80px; object-fit: cover"
@@ -135,6 +135,7 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useCartStore } from '@/stores/cart'
 import { track } from '@/services/analytics'
+import { apiUrl } from '@/services/apiBase'
 import { formatMoney } from '@/utils/format'
 
 const { t } = useI18n()

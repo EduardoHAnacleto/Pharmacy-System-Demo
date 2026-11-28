@@ -237,7 +237,7 @@
                   <td style="width: 64px">
                     <img
                       v-if="!p.imageMissing"
-                      :src="p.imageUrl"
+                      :src="apiUrl(p.imageUrl)"
                       :alt="p.name"
                       class="img-thumbnail"
                       style="max-height: 48px"
@@ -371,6 +371,7 @@ import {
   renameCategory,
   type Category,
 } from '@/services/itemPromotionService'
+import { apiUrl } from '@/services/apiBase'
 import { formatDate, formatMoney } from '@/utils/format'
 import { STATUS_BADGE_CLASS, STATUS_LABELS, type ItemPromotion } from '@/types/itemPromotion'
 
@@ -528,7 +529,7 @@ function startEdit(promotion: ItemPromotion) {
   form.categoryId = promotion.categoryId ?? null
 
   imageFile.value = null
-  imagePreview.value = promotion.imageMissing ? undefined : promotion.imageUrl
+  imagePreview.value = promotion.imageMissing ? undefined : apiUrl(promotion.imageUrl)
 
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }

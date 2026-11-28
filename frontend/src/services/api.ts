@@ -1,10 +1,12 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { API_BASE_URL } from '@/services/apiBase'
 
 // Same-origin relative base URL. nginx proxies /api to the backend container in
 // the built image, and vite.config.ts proxies it during development, so the
-// bundle never needs to know the API's host or port.
+// bundle never needs to know the API's host or port. Only the Portfolio demo
+// build points it elsewhere (see apiBase.ts).
 const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: `${API_BASE_URL}/api/v1`,
   // Required for the HttpOnly refresh cookie to travel with /auth requests.
   withCredentials: true,
 })

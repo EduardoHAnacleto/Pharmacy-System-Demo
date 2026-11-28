@@ -1,0 +1,13 @@
+// Cloudflare Workers static-assets config for the Portfolio demo build.
+// Build with VITE_DEMO_MODE=true and VITE_API_BASE_URL set (see README_DEMO.md),
+// then `npx wrangler deploy`. No Worker script: every request is a static asset,
+// which Cloudflare serves for free.
+{
+  "name": "pharmacy-demo",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // Client-side routes (/admin, /cart, ...) fall back to index.html.
+    "not_found_handling": "single-page-application"
+  }
+}

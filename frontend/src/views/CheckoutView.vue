@@ -229,6 +229,49 @@
     </div>
 
     <div v-if="showModal" class="modal-backdrop fade show"></div>
+
+    <!-- DEMO HANDOFF (Portfolio demo build only): shown instead of opening WhatsApp -->
+    <div
+      v-if="demoMessage !== null"
+      class="modal fade show"
+      style="display: block"
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="demo-handoff-title"
+      data-testid="demo-handoff"
+      @keydown.esc="closeDemoMessage"
+    >
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="demo-handoff-title">{{ t('demo.handoffTitle') }}</h5>
+            <button
+              class="btn-close"
+              :aria-label="t('demo.close')"
+              @click="closeDemoMessage"
+            ></button>
+          </div>
+
+          <div class="modal-body">
+            <p>{{ t('demo.handoffIntro') }}</p>
+            <pre
+              class="bg-body-tertiary border rounded p-3 small mb-0"
+              style="white-space: pre-wrap"
+              >{{ demoMessage }}</pre
+            >
+          </div>
+
+          <div class="modal-footer">
+            <button ref="demoCloseButton" class="btn btn-primary" @click="closeDemoMessage">
+              {{ t('demo.close') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="demoMessage !== null" class="modal-backdrop fade show"></div>
   </section>
 </template>
 
@@ -242,6 +285,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { track } from '@/services/analytics'
 import { formatMoney } from '@/utils/format'
 import api from '@/services/api'
+import { DEMO_MODE } from '@/demo'
 
 const { t, locale } = useI18n()
 const cart = useCartStore()
@@ -251,6 +295,10 @@ const router = useRouter()
 
 const showModal = ref(false)
 const confirmButton = ref<HTMLButtonElement | null>(null)
+
+/** The WhatsApp message the demo build shows instead of sending. */
+const demoMessage = ref<string | null>(null)
+const demoCloseButton = ref<HTMLButtonElement | null>(null)
 const cpfError = ref('')
 const nameError = ref('')
 
@@ -406,8 +454,27 @@ ${items}
 
   track('whatsapp_click')
 
+  if (DEMO_MODE) {
+    // The demo shop is fictional and so is its number: show the message the
+    // customer would have sent rather than opening WhatsApp.
+    showModal.value = false
+    demoMessage.value = message
+    await nextTick()
+    demoCloseButton.value?.focus()
+    return
+  }
+
   window.open(`https://wa.me/${number}?text=${encodeURIComponent(message)}`, '_blank')
 
+  finishOrder()
+}
+
+function closeDemoMessage() {
+  demoMessage.value = null
+  finishOrder()
+}
+
+function finishOrder() {
   cart.clearCart()
   checkout.reset()
   showModal.value = false

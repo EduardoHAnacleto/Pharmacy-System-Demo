@@ -1,4 +1,5 @@
 import api from '@/services/api'
+import { apiUrl } from '@/services/apiBase'
 
 export type AnalyticsEventType =
   | 'promotion_view'
@@ -110,7 +111,7 @@ export function installUnloadFlush() {
 
     try {
       navigator.sendBeacon(
-        '/api/v1/analytics/events',
+        apiUrl('/api/v1/analytics/events'),
         new Blob([payload], {
           type: 'application/json',
         }),

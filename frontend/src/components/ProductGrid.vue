@@ -13,7 +13,7 @@
           <div class="card h-100">
             <img
               class="card-img-top"
-              :src="item.imageUrl"
+              :src="apiUrl(item.imageUrl)"
               :alt="t('product.imageAlt', { name: item.name })"
               loading="lazy"
             />
@@ -72,6 +72,7 @@ import { useCartStore } from '@/stores/cart'
 import { useSettingsStore } from '@/stores/settings'
 import { useJsonLd } from '@/composables/useJsonLd'
 import { track, trackPromotionView } from '@/services/analytics'
+import { apiUrl } from '@/services/apiBase'
 import { formatDate, formatMoney } from '@/utils/format'
 import type { ItemPromotion } from '@/types/itemPromotion'
 
@@ -99,7 +100,7 @@ const structuredData = computed(() => ({
     item: {
       '@type': 'Product',
       name: item.name,
-      image: item.imageUrl,
+      image: apiUrl(item.imageUrl),
       offers: {
         '@type': 'Offer',
         price: item.price,

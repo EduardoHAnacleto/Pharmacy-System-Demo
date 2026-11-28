@@ -150,6 +150,16 @@ export default {
     contactBody: 'Get in touch using the contact details on this site.',
   },
 
+  demo: {
+    credentialsTitle: 'Demo account',
+    credentialsHint: 'This is a public demo: everything you change is reset every few hours.',
+    useCredentials: 'Sign in with the demo account',
+    handoffTitle: 'Order recorded (demo)',
+    handoffIntro:
+      'In the real shop this message opens in WhatsApp, addressed to the pharmacy. The demo shows it here instead and sends nothing.',
+    close: 'Close',
+  },
+
   auth: {
     title: 'Admin sign-in',
     username: 'Username',

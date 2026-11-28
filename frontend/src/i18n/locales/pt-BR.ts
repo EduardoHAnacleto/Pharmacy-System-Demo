@@ -151,6 +151,17 @@ export default {
     contactBody: 'Fale com a loja pelos contatos desta página.',
   },
 
+  demo: {
+    credentialsTitle: 'Conta de demonstração',
+    credentialsHint:
+      'Esta é uma demonstração pública: tudo o que você alterar volta ao original a cada poucas horas.',
+    useCredentials: 'Entrar com a conta de demonstração',
+    handoffTitle: 'Pedido registrado (demonstração)',
+    handoffIntro:
+      'Na loja real, esta mensagem abre no WhatsApp, endereçada à farmácia. A demonstração a mostra aqui e não envia nada.',
+    close: 'Fechar',
+  },
+
   auth: {
     title: 'Acesso administrativo',
     username: 'Usuário',
