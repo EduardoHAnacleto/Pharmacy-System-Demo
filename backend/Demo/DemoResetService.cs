@@ -28,7 +28,7 @@ public class DemoResetService : BackgroundService
     {
         if (_options.ResetIntervalHours <= 0)
         {
-            _logger.LogInformation("Demo:ResetIntervalHours is 0; scheduled resets are off.");
+            _logger.LogInformation("Demo:ResetIntervalHours is not positive; scheduled resets are off.");
             return;
         }
 

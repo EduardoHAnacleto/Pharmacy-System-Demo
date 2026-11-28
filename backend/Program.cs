@@ -173,6 +173,8 @@ if (isPortfolio)
 {
     builder.Services.Configure<DemoOptions>(
         builder.Configuration.GetSection(DemoOptions.SectionName));
+    builder.Services.AddSingleton<DemoDatabaseState>();
+    builder.Services.AddScoped<DemoDatabaseTarget>();
     builder.Services.AddHostedService<DemoResetService>();
 
     // Behind Cloudflare Tunnel every request arrives from the tunnel container,
@@ -316,9 +318,13 @@ builder.Services.AddSingleton<RedisService>();
 
 // Health checks. "ready" is the gate for orchestration; "live" only reports that
 // the process is up, so a database blip does not trigger a restart loop.
-builder.Services.AddHealthChecks()
+var healthChecks = builder.Services.AddHealthChecks()
     .AddDbContextCheck<AppDbContext>("database", tags: ["ready"])
     .AddCheck<RedisHealthCheck>("redis", tags: ["ready"]);
+
+// Not ready until the demo's first seed is serving.
+if (isPortfolio)
+    healthChecks.AddCheck<DemoDataHealthCheck>("demo-data", tags: ["ready"]);
 
 // CORS
 builder.Services.AddCors(options =>
@@ -350,15 +356,22 @@ var serverVersion = builder.Configuration["Database:ServerVersion"] ?? "8.0";
 
 if (isPortfolio)
 {
-    var demoDatabaseName =
-        builder.Configuration[$"{DemoOptions.SectionName}:DatabaseName"] ?? "pharmacy-demo";
-
+    // The store is chosen per DI scope, when the scope first resolves its context:
+    // the active generation, unless the scope was pinned to another one (seeding
+    // the next generation, retiring the previous). A reset swaps the active name,
+    // so each request reads one complete store from start to finish.
+    //
     // InMemory has no transactions; the code that opens one only needs it to be
     // a no-op here, so the warning that would otherwise throw is ignored.
-    builder.Services.AddDbContext<AppDbContext>(options =>
+    builder.Services.AddDbContext<AppDbContext>((services, options) =>
+    {
+        var state = services.GetRequiredService<DemoDatabaseState>();
+        var name = services.GetRequiredService<DemoDatabaseTarget>().Name ?? state.ActiveName;
+
         options
-            .UseInMemoryDatabase(demoDatabaseName)
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
+            .UseInMemoryDatabase(name, state.Root)
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning));
+    });
 }
 else
 {

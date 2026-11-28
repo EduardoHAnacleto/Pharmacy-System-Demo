@@ -9,9 +9,17 @@ public class DemoOptions
 
     /// <summary>
     /// How often the demo data is wiped and reseeded. Visitors share one admin
-    /// account, so anything they change is undone at the next reset.
+    /// account, so anything they change is undone at the next reset. Fractions
+    /// are allowed (0.05 is three minutes), which is handy for watching a reset.
     /// </summary>
-    public int ResetIntervalHours { get; set; } = 6;
+    public double ResetIntervalHours { get; set; } = 6;
+
+    /// <summary>
+    /// How long a replaced store is kept after a reset, so requests that were
+    /// already reading it — and images on pages loaded just before — still
+    /// resolve. Deleted afterwards to free its memory.
+    /// </summary>
+    public int RetireAfterSeconds { get; set; } = 60;
 
     /// <summary>
     /// Credentials of the seeded admin account. Public on purpose: they are shown
