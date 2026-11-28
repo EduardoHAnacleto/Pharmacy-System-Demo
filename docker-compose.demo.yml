@@ -51,7 +51,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Portfolio
       ConnectionStrings__Redis: redis:6379
       Cors__AllowedOrigins: ${DEMO_CORS_ALLOWED_ORIGINS:-http://localhost:8190}
-      # Empty: the API generates a random key per process (sessions end on restart).
+      # From .env (git-ignored), so access tokens survive API restarts. Left
+      # empty, the API generates a random key per process instead.
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
       Demo__ResetIntervalHours: ${DEMO_RESET_INTERVAL_HOURS:-6}
       # X-Forwarded-For locally; CF-Connecting-IP behind Cloudflare Tunnel.

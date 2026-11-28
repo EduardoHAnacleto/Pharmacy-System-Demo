@@ -14,7 +14,7 @@ exactly as before.
 |---|---|---|
 | Database | MySQL, schema by the `migrator` | EF Core InMemory, created with `EnsureCreated` — no MySQL, no migrator |
 | Data | Empty shop + first admin from `AdminSeed__*` | A fictional NZ pharmacy: 16 promotions in every state, a month of orders and analytics |
-| Reset | Never | Wiped and reseeded every `Demo__ResetIntervalHours` (default 6) |
+| Reset | Never | Every `Demo__ResetIntervalHours` (default 6) a fresh store is seeded and swapped in atomically — never an empty window |
 | Redis | Required, persistent | Still used, as a throwaway cache (no persistence, 24 MB cap) |
 | JWT signing key | Required | Optional — a random one is generated per process if unset |
 | Swagger | Development only | On, at `/swagger` |
@@ -47,7 +47,8 @@ docker compose -f docker-compose.demo.yml up -d --build
 | Admin | http://localhost:8190/admin |
 | API + Swagger | http://localhost:5190/swagger |
 
-Nothing needs configuring. The stack uses its own project name (`pharmacy-demo`)
+Nothing needs configuring; a signing key in `.env` (see [Signing key](#signing-key))
+is optional. The stack uses its own project name (`pharmacy-demo`)
 and ports, so it runs alongside the regular and test stacks.
 
 Without Docker, the API alone: start a Redis on `localhost:6379`, then
@@ -62,10 +63,29 @@ All optional; the defaults are what `docker-compose.demo.yml` uses.
 | `DEMO_CORS_ALLOWED_ORIGINS` | `http://localhost:8190` | Storefront origin(s) allowed to call the API (comma-separated) |
 | `DEMO_API_PUBLIC_URL` | `http://localhost:5190` | API origin baked into the storefront build |
 | `DEMO_FRAME_ANCESTORS` | `'self' http://localhost:3010` | Who may embed the storefront in an iframe (the portfolio hub) |
-| `DEMO_RESET_INTERVAL_HOURS` | `6` | Hours between resets; `0` turns them off |
+| `DEMO_RESET_INTERVAL_HOURS` | `6` | Hours between resets (fractions allowed, e.g. `0.05`); `0` turns them off |
 | `DEMO_CLIENT_IP_HEADER` | `X-Forwarded-For` | Header with the real client IP; `CF-Connecting-IP` behind Cloudflare Tunnel |
-| `JWT_SIGNING_KEY` | random per process | Set it (32+ chars) to keep sessions across API restarts |
+| `JWT_SIGNING_KEY` | random per process | Signing key, kept in `.env` (git-ignored); keeps sessions across API restarts. See below |
 | `DEMO_BACKEND_IMAGE` | `ghcr.io/eduardohanacleto/pharmacy-demo-backend:latest` | API image to pull instead of building |
+
+### Signing key
+
+Without `JWT_SIGNING_KEY` the API invents a key per process, so every restart
+signs everyone out. To keep sessions across restarts, put 64 random bytes in the
+git-ignored `.env` next to `docker-compose.demo.yml` — never in a committed file:
+
+```bash
+echo "JWT_SIGNING_KEY=$(openssl rand -base64 64 | tr -d '\n')" >> .env
+```
+
+```powershell
+$b = New-Object byte[] 64; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+Add-Content .env "JWT_SIGNING_KEY=$([Convert]::ToBase64String($b))"
+```
+
+Then `docker compose -f docker-compose.demo.yml up -d` to recreate the API with
+it. Access tokens then survive a restart; refresh tokens do not, because they
+live in the InMemory database that a restart reseeds.
 
 The API reads the same settings directly as `Cors__AllowedOrigins`,
 `Demo__ResetIntervalHours`, `Demo__AdminUsername`, `Demo__AdminPassword`,
