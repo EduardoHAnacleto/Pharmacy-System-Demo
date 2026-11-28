@@ -1,0 +1,18 @@
+# Portfolio demo: serves the SPA built with VITE_API_BASE_URL, so the browser
+# talks to the API directly and nothing is proxied here. Rendered by the nginx
+# image's envsubst step at startup; only ${FRAME_ANCESTORS} is substituted,
+# nginx's own $variables are left alone.
+server {
+    listen 80;
+    server_name localhost;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Who may embed the demo in an iframe: the portfolio hub.
+    add_header Content-Security-Policy "frame-ancestors ${FRAME_ANCESTORS}" always;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

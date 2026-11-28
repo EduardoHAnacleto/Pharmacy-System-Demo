@@ -1,0 +1,89 @@
+# Portfolio demo: the whole shop with no database server.
+#
+#   docker compose -f docker-compose.demo.yml up -d --build
+#
+#   Storefront  http://localhost:8190
+#   API         http://localhost:5190          (Swagger at /swagger)
+#   Admin       http://localhost:8190/admin    demo / portfolio-demo
+#
+# The API runs with ASPNETCORE_ENVIRONMENT=Portfolio: EF Core InMemory instead of
+# MySQL (so there is no migrator either), a seeded fictional shop, and a reset
+# every few hours. Redis stays, as a throwaway cache with no persistence.
+# Nothing needs configuring; README_DEMO.md lists the optional variables.
+#
+# Separate project name and no container_name, so it runs alongside the regular
+# and test stacks without touching them. Ports bind to 127.0.0.1: on a server the
+# demo is published through Cloudflare Tunnel, never directly.
+name: pharmacy-demo
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Cache only: nothing to persist, and a small LRU-capped footprint.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 24mb
+      - --maxmemory-policy
+      - allkeys-lru
+    mem_limit: 48m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      target: api
+    image: ${DEMO_BACKEND_IMAGE:-ghcr.io/eduardohanacleto/pharmacy-demo-backend:latest}
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Portfolio
+      ConnectionStrings__Redis: redis:6379
+      Cors__AllowedOrigins: ${DEMO_CORS_ALLOWED_ORIGINS:-http://localhost:8190}
+      # Empty: the API generates a random key per process (sessions end on restart).
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
+      Demo__ResetIntervalHours: ${DEMO_RESET_INTERVAL_HOURS:-6}
+      # X-Forwarded-For locally; CF-Connecting-IP behind Cloudflare Tunnel.
+      ReverseProxy__ClientIpHeader: ${DEMO_CLIENT_IP_HEADER:-X-Forwarded-For}
+      # Workstation GC: one small heap instead of one per core. Plenty for a demo
+      # and the difference between ~100 MB and several hundred on a small VM.
+      DOTNET_gcServer: "0"
+    ports:
+      - "127.0.0.1:5190:80"
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:80/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      target: demo
+      args:
+        VITE_DEMO_MODE: "true"
+        # The browser calls the API directly, as it does on Cloudflare.
+        VITE_API_BASE_URL: ${DEMO_API_PUBLIC_URL:-http://localhost:5190}
+    image: pharmacy-demo-frontend:local
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      FRAME_ANCESTORS: ${DEMO_FRAME_ANCESTORS:-'self' http://localhost:3010}
+    ports:
+      - "127.0.0.1:8190:80"
+    mem_limit: 32m

@@ -1,0 +1,4 @@
+# Local build output must not reach the image: obj/ carries the host's restore
+# graph (paths, runtime), which would overwrite the one restored in the container.
+bin/
+obj/
