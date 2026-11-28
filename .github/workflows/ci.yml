@@ -94,6 +94,16 @@ jobs:
       - name: Build
         run: npm run build-only
 
+      # The Portfolio demo bundle, as Cloudflare builds it. Also checks that the
+      # demo-only _headers file (iframe embedding rules) is emitted.
+      - name: Build (Portfolio demo)
+        run: |
+          npm run build-only
+          test -f dist/_headers
+        env:
+          VITE_DEMO_MODE: "true"
+          VITE_API_BASE_URL: https://api.example.com
+
   e2e:
     name: E2E
     runs-on: ubuntu-latest
@@ -174,6 +184,7 @@ jobs:
           validate production
           validate development -f docker-compose.yml -f docker-compose.dev.yml
           validate test -f docker-compose.yml -f docker-compose.test.yml
+          validate demo -f docker-compose.demo.yml
 
       # Asserts the guards themselves still exist: the unfilled example must be
       # rejected. Without this, dropping a `:?` would go unnoticed — every step

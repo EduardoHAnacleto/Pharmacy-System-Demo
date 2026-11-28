@@ -1,5 +1,13 @@
 name: Docker
 
+# Publishes the Portfolio demo's API image. This repository is the public demo
+# fork of Pharmacy-System: image names are demo-specific on purpose, so a push
+# here can never overwrite the original project's storefront-* packages.
+#
+# Only the API is published. The demo storefront is static files hosted on
+# Cloudflare (see README_DEMO.md), and the demo needs no migrator: its database
+# is EF Core InMemory.
+
 on:
   push:
     branches: [main]
@@ -19,22 +27,12 @@ jobs:
     name: Build and push
     runs-on: ubuntu-latest
 
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: backend
-            context: ./backend
-            target: api
-          - name: migrator
-            context: ./backend
-            target: migrator
-          - name: frontend
-            context: ./frontend
-            target: runtime
-
     steps:
       - uses: actions/checkout@v4
+
+      # arm64 is what a Graviton (t4g) host runs. The Dockerfile cross-compiles
+      # from the build platform, so QEMU only runs the final apt-get layer.
+      - uses: docker/setup-qemu-action@v3
 
       - uses: docker/setup-buildx-action@v3
 
@@ -49,7 +47,7 @@ jobs:
         id: image
         run: |
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "ref=ghcr.io/$owner/storefront-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "ref=ghcr.io/$owner/pharmacy-demo-backend" >> "$GITHUB_OUTPUT"
 
       - uses: docker/metadata-action@v5
         id: meta
@@ -64,30 +62,23 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.context }}
-          target: ${{ matrix.target }}
-          # No build args: the frontend image is shop-agnostic. Anything specific to
-          # a shop comes from store_settings at runtime.
+          context: ./backend
+          target: api
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha,scope=pharmacy-demo-backend
+          cache-to: type=gha,mode=max,scope=pharmacy-demo-backend
 
-      # Reports only. Failing the publish on a base-image CVE would block
-      # deploys on something this repository cannot fix; the findings land in
-      # the Security tab instead.
-      # The tag is v-prefixed. Written as `0.28.0` it does not resolve, and the
-      # job dies in "Prepare all required actions" — before any step runs, so the
-      # continue-on-error below cannot save it. Nothing caught this earlier
-      # because this workflow only runs on main.
+      # Reports only; findings land in the Security tab.
       - name: Scan image
         uses: aquasecurity/trivy-action@v0.36.0
         continue-on-error: true
         with:
           image-ref: ${{ steps.image.outputs.ref }}:sha-${{ github.sha }}
           format: sarif
-          output: trivy-${{ matrix.name }}.sarif
+          output: trivy-backend.sarif
           severity: HIGH,CRITICAL
           ignore-unfixed: true
 
@@ -95,5 +86,5 @@ jobs:
         uses: github/codeql-action/upload-sarif@v3
         continue-on-error: true
         with:
-          sarif_file: trivy-${{ matrix.name }}.sarif
-          category: trivy-${{ matrix.name }}
+          sarif_file: trivy-backend.sarif
+          category: trivy-backend
