@@ -130,8 +130,8 @@ Precisa de Docker e Docker Compose.
 **1. Clonar e copiar o exemplo de configuração:**
 
 ```bash
-git clone https://github.com/EduardoHAnacleto/Pharmacy-System.git
-cd Pharmacy-System
+git clone https://github.com/EduardoHAnacleto/Pharmacy-System-Demo.git
+cd Pharmacy-System-Demo
 cp .env.example .env      # Windows: copy .env.example .env
 ```
 
@@ -243,7 +243,7 @@ disponível. A verificação real é o CI, que tem daemon.
 ## Estrutura
 
 ```
-Pharmacy-System
+Pharmacy-System-Demo
 ├── backend/                 ASP.NET Core 9 — projeto Storefront.Api
 │   ├── Controllers/         HTTP
 │   ├── Services/            regras de negócio
