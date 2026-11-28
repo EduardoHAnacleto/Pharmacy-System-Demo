@@ -106,7 +106,11 @@ jobs:
 
   e2e:
     name: E2E
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest now resolves to Ubuntu 26.04, and the locked
+    # Playwright (1.57) refuses to install its browsers there ("does not support
+    # chromium on ubuntu26.04-x64"). Move back to ubuntu-latest once
+    # @playwright/test is upgraded to a release that lists Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
