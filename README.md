@@ -24,6 +24,11 @@ dados, editáveis numa tela de administração.
 > armazenamento de dados sensíveis de clientes. Essas duas restrições moldaram a
 > arquitetura e não são omissões.
 
+> **Portfolio demo:** this repository also runs as a self-contained public demo —
+> EF Core InMemory instead of MySQL, a seeded fictional shop, periodic resets.
+> `docker compose -f docker-compose.demo.yml up -d --build`, then open
+> http://localhost:8190. See [README_DEMO.md](README_DEMO.md).
+
 ---
 
 ## O que o sistema faz
