@@ -76,11 +76,11 @@ The API reads the same settings directly as `Cors__AllowedOrigins`,
 
 The intended hosting splits the demo in two:
 
-- **API** — the `backend` and `redis` services on a small VM (≈300 MB of RAM
-  together), reached only through Cloudflare Tunnel. Set
-  `DEMO_CLIENT_IP_HEADER=CF-Connecting-IP` and
-  `DEMO_CORS_ALLOWED_ORIGINS=https://pharmacy.<your-domain>`. The
-  `Docker` workflow publishes a multi-arch (amd64 + arm64) image to
+- **API** — the `backend` and `redis` services on a small x86 VM (e.g. EC2
+  t3/t3a; ≈110 MB of RAM measured for both together at idle), reached only
+  through Cloudflare Tunnel. Set `DEMO_CLIENT_IP_HEADER=CF-Connecting-IP` and
+  `DEMO_CORS_ALLOWED_ORIGINS=https://pharmacy.<your-domain>`. The `Docker`
+  workflow publishes a `linux/amd64` image to
   `ghcr.io/<owner>/pharmacy-demo-backend` on every push to `main`.
 - **Storefront** — static files on Cloudflare. Build with:
 

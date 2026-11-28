@@ -1,19 +1,15 @@
 # =========================
 # BUILD
 # =========================
-# The SDK runs on the build machine's own architecture and cross-compiles for the
-# target (-a), so an arm64 image (e.g. for a Graviton host) builds at native
-# speed instead of under emulation.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:9.0 AS build
-ARG TARGETARCH
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /app
 
 COPY *.csproj ./
-RUN dotnet restore Storefront.Api.csproj -a $TARGETARCH
+RUN dotnet restore Storefront.Api.csproj
 
 COPY . ./
 
-RUN dotnet publish Storefront.Api.csproj -c Release -a $TARGETARCH --no-restore -o out
+RUN dotnet publish Storefront.Api.csproj -c Release -o out
 
 # =========================
 # MIGRATION BUNDLE

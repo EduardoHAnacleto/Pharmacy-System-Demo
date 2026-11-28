@@ -1,9 +1,7 @@
 # =====================
 # BUILD
 # =====================
-# Built on the host's native platform: the output is static files, identical for
-# every target architecture, so there is nothing to gain from emulating arm64.
-FROM --platform=$BUILDPLATFORM node:20-alpine AS build
+FROM node:20-alpine AS build
 WORKDIR /app
 
 COPY package*.json ./
