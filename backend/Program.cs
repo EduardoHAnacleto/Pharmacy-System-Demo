@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,6 +6,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -412,6 +414,19 @@ if (isPortfolio)
 
 // First in the pipeline so it also catches failures from the middleware below.
 app.UseExceptionHandler();
+
+// Requests are read in the invariant culture, whatever the host's. The SPA sends
+// numbers as 3.00, and form and query binding parse with the request's culture:
+// on a host whose culture writes decimals with a comma (`dotnet run` on a pt-BR
+// Windows machine), a price of 3.00 was bound as 300. The Linux image already
+// runs invariant, so this changes nothing in production; output that is meant
+// for people (CSV, messages) formats with explicit cultures and formats already.
+app.UseRequestLocalization(new RequestLocalizationOptions
+{
+    DefaultRequestCulture = new RequestCulture(CultureInfo.InvariantCulture),
+    SupportedCultures = [CultureInfo.InvariantCulture],
+    SupportedUICultures = [CultureInfo.InvariantCulture],
+});
 
 app.UseSerilogRequestLogging();
 
