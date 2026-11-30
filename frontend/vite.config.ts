@@ -37,9 +37,38 @@ function demoHostingHeaders(): Plugin {
   }
 }
 
+/**
+ * The demo build's static HTML in English (lang, title, description, link
+ * preview): the demo is a New Zealand shop, and the page is otherwise Portuguese
+ * until the app mounts and loads the shop's settings. The shipped image keeps
+ * index.html as it is.
+ */
+function demoEnglishHtml(): Plugin {
+  const english: Array<[string, string]> = [
+    ['<html lang="pt-BR">', '<html lang="en-NZ">'],
+    ['<title>Promoções</title>', '<title>Offers</title>'],
+    [
+      '<meta property="og:title" content="Promoções" />',
+      '<meta property="og:title" content="Offers" />',
+    ],
+    [
+      'Confira as promoções da semana e monte seu pedido para retirada ou entrega.',
+      "See this week's offers and put together your order for pickup or delivery.",
+    ],
+  ]
+
+  return {
+    name: 'demo-english-html',
+    transformIndexHtml(html) {
+      if (process.env.VITE_DEMO_MODE !== 'true') return html
+      return english.reduce((out, [pt, en]) => out.split(pt).join(en), html)
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue(), vueJsx(), vueDevTools(), demoHostingHeaders()],
+  plugins: [vue(), vueJsx(), vueDevTools(), demoHostingHeaders(), demoEnglishHtml()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

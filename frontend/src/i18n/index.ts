@@ -1,4 +1,5 @@
 import { createI18n } from 'vue-i18n'
+import { DEMO_MODE } from '@/demo'
 import enNZ from './locales/en-NZ'
 import ptBR from './locales/pt-BR'
 
@@ -13,7 +14,10 @@ export const SUPPORTED_LOCALES = ['pt-BR', 'en-NZ'] as const
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
 
-export const DEFAULT_LOCALE: SupportedLocale = 'pt-BR'
+// The Portfolio demo is a New Zealand shop shown to English-speaking visitors,
+// so it starts in English instead of painting Portuguese until the shop's
+// settings arrive.
+export const DEFAULT_LOCALE: SupportedLocale = DEMO_MODE ? 'en-NZ' : 'pt-BR'
 
 /**
  * Maps a shop's configured locale onto one we have messages for.
