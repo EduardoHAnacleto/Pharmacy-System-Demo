@@ -282,6 +282,30 @@ public class PortfolioModeTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [SkippableFact]
+    public async Task Alerts_CarryTheValuesTheAdminWritesThemFrom()
+    {
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = _fixture.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", await SignInAsync(client));
+
+        using var alerts = await GetJsonAsync(client, "/api/v1/analytics/alerts");
+
+        // The seed has offers ending within the week. Their alert must carry the
+        // offer's name and end date, not only a Portuguese sentence: the admin
+        // writes the sentence in the shop's language (en-NZ here) from them.
+        var expiring = alerts.RootElement.EnumerateArray()
+            .Where(a => a.GetProperty("kind").GetString() == "expiring")
+            .ToList();
+        Assert.NotEmpty(expiring);
+        Assert.All(expiring, alert =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(alert.GetProperty("promotionName").GetString()));
+            Assert.Equal(JsonValueKind.String, alert.GetProperty("date").ValueKind);
+        });
+    }
+
     private async Task<int> UserCountAsync(string databaseName)
     {
         using var scope = _fixture.Services.CreateScope();

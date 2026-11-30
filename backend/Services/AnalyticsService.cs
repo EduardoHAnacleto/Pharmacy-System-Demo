@@ -335,6 +335,8 @@ namespace Storefront.Api.Services
             {
                 Kind = "expiring",
                 PromotionId = p.Id,
+                PromotionName = p.Name,
+                Date = p.DateEnd,
                 Message = $"\"{p.Name}\" termina em {p.DateEnd:dd/MM}.",
             }));
 
@@ -348,6 +350,7 @@ namespace Storefront.Api.Services
             {
                 Kind = "expired-still-active",
                 PromotionId = p.Id,
+                PromotionName = p.Name,
                 Message = $"\"{p.Name}\" já passou da data final e continua marcada como ativa.",
             }));
 
@@ -363,6 +366,7 @@ namespace Storefront.Api.Services
             {
                 Kind = "price-not-a-discount",
                 PromotionId = p.Id,
+                PromotionName = p.Name,
                 Message = $"\"{p.Name}\" tem preço promocional maior ou igual ao original.",
             }));
 
@@ -375,6 +379,7 @@ namespace Storefront.Api.Services
                 alerts.Add(new OperationalAlertDto
                 {
                     Kind = "missing-image",
+                    Count = missingImages,
                     Message = $"{missingImages} promoção(ões) sem arquivo de imagem no disco.",
                 });
             }

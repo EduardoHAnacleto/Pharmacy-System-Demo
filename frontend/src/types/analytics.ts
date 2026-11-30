@@ -31,6 +31,11 @@ export interface SalesSummary {
 
 export interface OperationalAlert {
   kind: string
+  /** The alert as a sentence in Portuguese; the view writes it from `kind` and the values below. */
   message: string
   promotionId: number | null
+  promotionName?: string | null
+  /** ISO date the alert refers to (an offer's end date). */
+  date?: string | null
+  count?: number | null
 }
