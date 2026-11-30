@@ -15,7 +15,10 @@ exactly as before.
 | Database | MySQL, schema by the `migrator` | EF Core InMemory, created with `EnsureCreated` — no MySQL, no migrator |
 | Data | Empty shop + first admin from `AdminSeed__*` | A fictional NZ pharmacy: 16 promotions in every state, a month of orders and analytics |
 | Reset | Never | Every `Demo__ResetIntervalHours` (default 6) a fresh store is seeded and swapped in atomically — never an empty window |
-| Redis | Required, persistent | Still used, as a throwaway cache (no persistence, 24 MB cap) |
+| Read cache | In the API process (Cloudflare's edge absorbs the public reads) | The same, emptied on every reset |
+| Images | Cloudflare R2 (`Storage__Provider=S3`) | On the API's disk, served by the API; `Storage__PublicBaseUrl` is the API's public origin, so their URLs work from the storefront's origin |
+| Languages | `ENABLED_LOCALES` | English first (`en-NZ,pt-BR`): the demo opens in English, Portuguese stays one click away |
+| Framing | Forbidden (`frame-ancestors 'none'`, `X-Frame-Options: DENY`) | Allowed to the portfolio hub only (`DEMO_FRAME_ANCESTORS`) |
 | JWT signing key | Required | Optional — a random one is generated per process if unset |
 | Swagger | Development only | On, at `/swagger` |
 | WhatsApp number | From the admin screen | Forced to a fictional number; checkout shows the message instead of opening WhatsApp |
@@ -51,8 +54,9 @@ Nothing needs configuring; a signing key in `.env` (see [Signing key](#signing-k
 is optional. The stack uses its own project name (`pharmacy-demo`)
 and ports, so it runs alongside the regular and test stacks.
 
-Without Docker, the API alone: start a Redis on `localhost:6379`, then
-`dotnet run --project backend --launch-profile portfolio` (port 5190).
+Without Docker, the API alone — nothing else to start, it needs no database
+server and no cache server: `dotnet run --project backend --launch-profile portfolio`
+(port 5190).
 
 ## Configuration
 
@@ -61,7 +65,7 @@ All optional; the defaults are what `docker-compose.demo.yml` uses.
 | Variable | Default | Purpose |
 |---|---|---|
 | `DEMO_CORS_ALLOWED_ORIGINS` | `http://localhost:8190` | Storefront origin(s) allowed to call the API (comma-separated) |
-| `DEMO_API_PUBLIC_URL` | `http://localhost:5190` | API origin baked into the storefront build |
+| `DEMO_API_PUBLIC_URL` | `http://localhost:5190` | The API's public origin: baked into the storefront build, and the base of the image URLs the API returns |
 | `DEMO_FRAME_ANCESTORS` | `'self' http://localhost:3010` | Who may embed the storefront in an iframe (the portfolio hub) |
 | `DEMO_RESET_INTERVAL_HOURS` | `6` | Hours between resets (fractions allowed, e.g. `0.05`); `0` turns them off |
 | `DEMO_CLIENT_IP_HEADER` | `X-Forwarded-For` | Header with the real client IP; `CF-Connecting-IP` behind Cloudflare Tunnel |
@@ -89,32 +93,41 @@ live in the InMemory database that a restart reseeds.
 
 The API reads the same settings directly as `Cors__AllowedOrigins`,
 `Demo__ResetIntervalHours`, `Demo__AdminUsername`, `Demo__AdminPassword`,
-`ReverseProxy__ClientIpHeader` and `Jwt__SigningKey`
-(see `backend/appsettings.Portfolio.json`).
+`Proxy__ClientIpHeader`, `Storage__PublicBaseUrl`, `Localization__EnabledLocales`
+and `Jwt__SigningKey` (see `backend/appsettings.Portfolio.json`).
 
 ## Production layout
 
 The intended hosting splits the demo in two:
 
-- **API** — the `backend` and `redis` services on a small x86 VM (e.g. EC2
-  t3/t3a; ≈110 MB of RAM measured for both together at idle), reached only
-  through Cloudflare Tunnel. Set `DEMO_CLIENT_IP_HEADER=CF-Connecting-IP` and
-  `DEMO_CORS_ALLOWED_ORIGINS=https://pharmacy.<your-domain>`. The `Docker`
-  workflow publishes a `linux/amd64` image to
+- **API** — the `backend` service alone on a small x86 VM (e.g. EC2 t3/t3a),
+  reached only through Cloudflare Tunnel. Set `DEMO_CLIENT_IP_HEADER=CF-Connecting-IP`,
+  `DEMO_API_PUBLIC_URL=https://pharmacy-api.<your-domain>` and
+  `DEMO_CORS_ALLOWED_ORIGINS=https://pharmacy.<your-domain>`. The `Demo`
+  workflow runs CI and publishes a `linux/amd64` image to
   `ghcr.io/<owner>/pharmacy-demo-backend` on every push to `main`.
-- **Storefront** — static files on Cloudflare. Build with:
+- **Storefront** — static files on Cloudflare Pages, like the real shop's
+  (`frontend/wrangler.toml`). Build and deploy with:
 
   ```bash
   cd frontend
   VITE_DEMO_MODE=true \
   VITE_API_BASE_URL=https://pharmacy-api.<your-domain> \
+  VITE_ENABLED_LOCALES=en-NZ,pt-BR \
   DEMO_FRAME_ANCESTORS="'self' https://<your-portfolio-domain>" \
   npm run build
-  npx wrangler deploy   # uses frontend/wrangler.jsonc (SPA fallback)
+  npx wrangler pages deploy dist --project-name pharmacy-demo
   ```
 
-  The demo build emits `dist/_headers` with the `frame-ancestors` rule, so the
-  portfolio hub may embed it and nobody else can.
+  The real shop's `public/_headers` forbids framing. In the demo build only,
+  `vite.config.ts` rewrites that rule in `dist/_headers` to
+  `frame-ancestors <DEMO_FRAME_ANCESTORS>` and drops `X-Frame-Options`, keeping
+  the other security headers — so the portfolio hub may embed the demo and
+  nobody else can. The build fails if that rule is ever not where it expects.
+
+This repository doesn't release or deploy the real shop: upstream's
+`release.yml` and `deploy.yml` are removed here, and `demo.yml` runs the same CI
+instead.
 
 Keep the storefront and the API on **subdomains of the same domain**
 (`pharmacy.` and `pharmacy-api.`). The refresh token is an `HttpOnly`,
