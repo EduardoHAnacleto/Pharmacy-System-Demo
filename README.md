@@ -1,4 +1,4 @@
-# Storefront — vitrine de promoções com pedido por WhatsApp
+# Storefront — a promotions storefront with ordering over WhatsApp
 
 <div align="center">
 
@@ -11,18 +11,18 @@
 
 </div>
 
-Vitrine on-line configurável para lojas que querem mostrar produtos em promoção e
-receber o pedido pelo WhatsApp — sem pagamento on-line e **sem guardar nenhum dado
-pessoal do cliente no servidor**.
+A configurable online storefront for shops that want to show the products they
+have on promotion and take the order over WhatsApp — with no online payment and
+**no customer personal data stored on the server**.
 
-Roda em produção numa farmácia no Brasil. Nada no código é específico dessa
-farmácia: nome, cores, logotipo, endereço, contato, moeda, idioma, taxa de entrega,
-cidades atendidas, horário de funcionamento e quais campos pedir no checkout são
-dados, editáveis numa tela de administração.
+It runs in production at a pharmacy in Brazil. Nothing in the code is specific to
+that pharmacy: name, colours, logo, address, contact details, currency, language,
+delivery fee, cities served, opening hours and which fields the checkout asks for
+are all data, edited from an admin screen.
 
-> **Escopo, por decisão do dono do projeto:** não há pagamento on-line e não há
-> armazenamento de dados sensíveis de clientes. Essas duas restrições moldaram a
-> arquitetura e não são omissões.
+> **Scope, by the project owner's decision:** there is no online payment and no
+> storage of sensitive customer data. Those two constraints shaped the
+> architecture; they are not omissions.
 
 > **Portfolio demo:** this repository also runs as a self-contained public demo —
 > EF Core InMemory instead of MySQL, a seeded fictional shop, periodic resets.
@@ -31,62 +31,64 @@ dados, editáveis numa tela de administração.
 
 ---
 
-## O que o sistema faz
+## What it does
 
-**Vitrine (público, sem login)**
+**Storefront (public, no sign-in)**
 
-- Grade de promoções com scroll infinito, atualizada em tempo real via SignalR
-- Busca por nome, filtro por categoria e faixa de preço, cinco ordenações
-- Carrinho no navegador, com retirada ou entrega conforme as regras da loja
-- Checkout que monta a mensagem de WhatsApp com o pedido
-- Página de contato com mapa, horário e o estado "aberto/fechado agora" calculado
-  no fuso da loja, considerando feriados do país da loja
-- Dados estruturados schema.org `Product`/`Offer`, `robots.txt`, `sitemap.xml`,
-  manifest PWA
-- Português (pt-BR) e inglês (en-NZ), com moeda e datas formatadas pelo locale da loja
+- Promotions grid with infinite scroll, updated in real time over SignalR
+- Search by name, filter by category and price range, five sort orders
+- Cart kept in the browser, with pickup or delivery according to the shop's rules
+- Checkout that composes the WhatsApp message with the order
+- Contact page with a map, opening hours and an "open/closed now" state computed
+  in the shop's time zone, taking the public holidays of the shop's country into
+  account
+- schema.org `Product`/`Offer` structured data, `robots.txt`, `sitemap.xml`,
+  PWA manifest
+- Portuguese (pt-BR) and English (en-NZ), with currency and dates formatted for
+  the shop's locale
 
-**Administração (JWT, papel Admin)**
+**Administration (JWT, Admin role)**
 
-- Criar, editar, arquivar, reativar e duplicar promoções
-- Biblioteca de arquivadas: reativar reaproveita a imagem, sem novo upload
-- CRUD de categorias
-- Configurações da loja: identidade, marca, localização, contato, comercial,
-  checkout e horários
-- Insights: funil de conversão, desempenho por promoção, resumo de vendas,
-  alertas operacionais
-- Exportação CSV para análise fora do sistema
-- Trilha de auditoria de toda ação administrativa
+- Create, edit, archive, reactivate and duplicate promotions
+- Archive library: reactivating reuses the image, with no new upload
+- Category CRUD
+- Shop settings: identity, branding, location, contact, commercial, checkout and
+  opening hours
+- Insights: conversion funnel, per-promotion performance, sales summary,
+  operational alerts
+- CSV export for analysis outside the system
+- Audit trail of every administrative action
 
-**O que o sistema deliberadamente não faz**
+**What it deliberately does not do**
 
-Pagamento on-line; cadastro de clientes; controle de estoque; PDV; nota fiscal.
+Online payment; customer accounts; stock control; point of sale; tax invoices.
 
 ---
 
-## Privacidade por construção
+## Privacy by construction
 
-O ponto que mais influenciou o desenho:
+The point that shaped the design the most:
 
-| Dado | Onde fica |
+| Data | Where it lives |
 |---|---|
-| Nome, telefone, CPF, CEP, endereço | **Somente no navegador do visitante** (`localStorage`) e na mensagem de WhatsApp |
-| Itens, quantidades, valores, tipo de entrega, cidade | Banco de dados (`orders`, `order_items`) |
-| Eventos de uso | Banco (`analytics_events`), com chave de sessão aleatória de `sessionStorage`, sem IP, sem user-agent, sem cookie |
+| Name, phone, CPF (Brazilian tax ID), postcode, address | **Only in the visitor's browser** (`localStorage`) and in the WhatsApp message |
+| Items, quantities, amounts, delivery type, city | Database (`orders`, `order_items`) |
+| Usage events | Database (`analytics_events`), keyed by a random `sessionStorage` session id — no IP, no user agent, no cookie |
 
-Não é uma promessa em prosa: `CreateOrderDto` não tem campo para dado pessoal, as
-tabelas não têm coluna para isso, e `NoPersonalDataTests` falha o build se alguém
-adicionar uma — a asserção roda contra o modelo EF mapeado, não contra o texto do
-código. Os eventos brutos são agregados em `analytics_daily` e apagados após a
-retenção.
+This is not a promise in prose: `CreateOrderDto` has no field for personal data,
+the tables have no column for it, and `NoPersonalDataTests` fails the build if
+anyone adds one — the assertion runs against the mapped EF model, not against the
+source text. Raw events are rolled up into `analytics_daily` and deleted after
+the retention period.
 
-A página `/privacy` explica isso ao visitante da loja.
+The `/privacy` page explains this to the shop's visitors.
 
 ---
 
-## Arquitetura
+## Architecture
 
 ```
-                    Navegador
+                     Browser
                         │
                         ▼
               nginx  (frontend)
@@ -98,36 +100,36 @@ A página `/privacy` explica isso ao visitante da loja.
                     │              │
                     ▼              ▼
               MySQL 8          Redis 7
-            (migrations)   (cache versionado)
+            (migrations)   (versioned cache)
 ```
 
-O nginx serve o SPA e é o único host público: o frontend chama `/api/v1` relativo,
-então não há URL de backend embutida no bundle. Migrations são aplicadas por um
-serviço `migrator` separado, que roda até o fim antes de o backend subir — DDL não
-fica acoplado ao boot da API.
+nginx serves the SPA and is the only public host: the frontend calls `/api/v1`
+relatively, so no backend URL is baked into the bundle. Migrations are applied by
+a separate `migrator` service, which runs to completion before the backend
+starts — DDL is not coupled to the API's boot.
 
-Decisões e seus motivos estão em [`docs/adr/`](docs/adr/).
+Decisions and their reasons are in [`docs/adr/`](docs/adr/) (in Portuguese).
 
 ---
 
 ## Stack
 
-| Camada | Tecnologia |
+| Layer | Technology |
 |---|---|
 | Frontend | Vue 3, TypeScript, Vite 7, Pinia, vue-router, vue-i18n, Bootstrap 5 |
 | Backend | ASP.NET Core 9, EF Core 9 (Pomelo MySQL), SignalR, Serilog, OpenTelemetry |
-| Dados | MySQL 8, Redis 7 |
-| Auth | JWT + refresh token rotativo em cookie HttpOnly, PBKDF2-HMAC-SHA256 (600 000 iterações) |
-| Testes | xUnit + Testcontainers (MySQL e Redis reais), Vitest, Playwright |
+| Data | MySQL 8, Redis 7 |
+| Auth | JWT + rotating refresh token in an HttpOnly cookie, PBKDF2-HMAC-SHA256 (600,000 iterations) |
+| Tests | xUnit + Testcontainers (real MySQL and Redis), Vitest, Playwright |
 | Infra | Docker Compose, nginx, GitHub Actions, GHCR, Trivy |
 
 ---
 
-## Rodando localmente
+## Running locally
 
-Precisa de Docker e Docker Compose.
+Requires Docker and Docker Compose.
 
-**1. Clonar e copiar o exemplo de configuração:**
+**1. Clone and copy the example configuration:**
 
 ```bash
 git clone https://github.com/EduardoHAnacleto/Pharmacy-System-Demo.git
@@ -135,9 +137,10 @@ cd Pharmacy-System-Demo
 cp .env.example .env      # Windows: copy .env.example .env
 ```
 
-**2. Preencher o `.env`.** O `.env.example` vem com as senhas **em branco** de
-propósito — nenhum placeholder versionado que possa chegar a um servidor por
-descuido. Copiar sem preencher não sobe a stack. As sete obrigatórias:
+**2. Fill in `.env`.** `.env.example` ships with the passwords **blank** on
+purpose — no committed placeholder that could reach a server by accident.
+Copying it without filling it in does not start the stack. The seven required
+values:
 
 ```
 MYSQL_ROOT_PASSWORD=     MYSQL_USER=     MYSQL_PASSWORD=
@@ -145,32 +148,32 @@ REDIS_PASSWORD=          JWT_SIGNING_KEY=
 ADMIN_SEED_USERNAME=     ADMIN_SEED_PASSWORD=
 ```
 
-`JWT_SIGNING_KEY` precisa de 32+ caracteres — a API recusa subir com menos.
-Gere as senhas com `openssl rand -base64 48`. Não use `$`, `#` ou aspas nos
-valores: o compose expande `$` e trata `#` como comentário.
+`JWT_SIGNING_KEY` needs 32+ characters — the API refuses to start with fewer.
+Generate the passwords with `openssl rand -base64 48`. Don't use `$`, `#` or
+quotes in the values: compose expands `$` and treats `#` as a comment.
 
-**3. Conferir e subir:**
+**3. Check and start:**
 
 ```bash
-docker compose config >/dev/null && echo ok    # valida sem iniciar nada
+docker compose config >/dev/null && echo ok    # validates without starting anything
 docker compose up --build -d
 ```
 
-Se faltar alguma obrigatória, o compose para imediatamente nomeando a variável,
-em vez de deixar o MySQL falhar depois com `container storefront_db is unhealthy`.
+If a required value is missing, compose stops at once and names the variable,
+instead of letting MySQL fail later with `container storefront_db is unhealthy`.
 
-`STORE_WHATSAPP_NUMBER` é opcional: definida, o ambiente manda no número do
-WhatsApp; vazia, quem manda é a tela `/admin/settings`. As demais opcionais estão
-em [`docs/OPERACOES.md`](docs/OPERACOES.md) §1.
+`STORE_WHATSAPP_NUMBER` is optional: when set, the environment owns the WhatsApp
+number; when empty, the `/admin/settings` screen does. The other optional
+settings are in [`docs/OPERACOES.md`](docs/OPERACOES.md) §1 (in Portuguese).
 
-- Vitrine: <http://localhost>
-- Administração: <http://localhost/login>
-- Health: <http://localhost:5000/health> e `/health/ready`
+- Storefront: <http://localhost>
+- Administration: <http://localhost/login>
+- Health: <http://localhost:5000/health> and `/health/ready`
 
-### Só quero ver rodando
+### I just want to see it running
 
-Para inspecionar o projeto sem configurar nada, há uma stack descartável que
-gera as próprias credenciais:
+To look at the project without configuring anything, there is a throwaway stack
+that generates its own credentials:
 
 ```powershell
 .\scripts\test-up.ps1      # Windows
@@ -180,51 +183,52 @@ gera as próprias credenciais:
 ./scripts/test-up.sh       # Linux/macOS
 ```
 
-O script cria um `.env.test` com senhas aleatórias, valida a configuração e
-sobe tudo. Ao final imprime as URLs e o usuário e senha do admin.
+The script creates a `.env.test` with random passwords, validates the
+configuration and starts everything. At the end it prints the URLs and the admin
+username and password.
 
 | | |
 |---|---|
-| Vitrine | <http://localhost:8080> |
-| Administração | <http://localhost:8080/login> |
+| Storefront | <http://localhost:8080> |
+| Administration | <http://localhost:8080/login> |
 | Swagger | <http://localhost:5001/swagger> |
 
-Ela usa nome de projeto, containers, portas e volumes próprios, então convive
-com uma instalação real na mesma máquina sem tocar no banco dela. Para derrubar
-e apagar os dados:
+It uses its own project name, containers, ports and volumes, so it lives
+alongside a real installation on the same machine without touching its
+database. To tear it down and delete its data:
 
 ```bash
 docker compose --env-file .env.test \
   -f docker-compose.yml -f docker-compose.test.yml down -v
 ```
 
-> É uma stack de teste: roda em `Development`, com Swagger e páginas de exceção
-> ligados, e publica as portas apenas em `127.0.0.1`. Não use para nada além de
-> olhar o projeto na sua máquina.
+> It is a test stack: it runs in `Development`, with Swagger and exception pages
+> on, and publishes its ports on `127.0.0.1` only. Don't use it for anything
+> beyond looking at the project on your own machine.
 
-Sem Docker, para desenvolvimento:
+Without Docker, for development:
 
 ```bash
-# Backend — precisa de MySQL e Redis acessíveis
+# Backend — needs a reachable MySQL and Redis
 cd backend
 dotnet ef database update
 dotnet run
 
-# Frontend, noutro terminal
+# Frontend, in another terminal
 cd frontend
 npm ci
-npm run dev            # http://localhost:5173, proxy para o backend
+npm run dev            # http://localhost:5173, proxied to the backend
 ```
 
-Detalhes de deploy, variáveis, ordem de subida, backup e rotação de credenciais
-estão em [`docs/OPERACOES.md`](docs/OPERACOES.md).
+Deployment details, variables, start-up order, backups and credential rotation
+are in [`docs/OPERACOES.md`](docs/OPERACOES.md) (in Portuguese).
 
 ---
 
-## Testes
+## Tests
 
 ```bash
-# Backend — Testcontainers sobe MySQL e Redis de verdade
+# Backend — Testcontainers starts a real MySQL and Redis
 cd backend && dotnet test
 
 # Frontend
@@ -235,27 +239,27 @@ npm run test:unit
 npm run test:e2e
 ```
 
-Os testes de integração **pulam** (não passam em falso) quando não há Docker
-disponível. A verificação real é o CI, que tem daemon.
+The integration tests **skip** (rather than falsely pass) when no Docker is
+available. The real check is CI, which has a daemon.
 
 ---
 
-## Estrutura
+## Structure
 
 ```
 Pharmacy-System-Demo
-├── backend/                 ASP.NET Core 9 — projeto Storefront.Api
+├── backend/                 ASP.NET Core 9 — the Storefront.Api project
 │   ├── Controllers/         HTTP
-│   ├── Services/            regras de negócio
+│   ├── Services/            business rules
 │   ├── Data/                AppDbContext
-│   ├── Migrations/          dono do schema
+│   ├── Migrations/          owner of the schema
 │   ├── DTOs/  Models/  Mapping/  Hubs/  Options/  Infrastructure/
 │   └── Dockerfile           build, migrations-build, migrator, api
 ├── frontend/                Vue 3 + Vite
 │   └── src/                 views, components, stores, services, i18n, utils
-├── tests/                   Storefront.Api.Tests (fora de backend/: o SDK web engloba **/*.cs)
-├── database/upgrades/       baseline para bases criadas antes das migrations
-├── docs/                    plano, runbook, ADRs, modelo de dados
+├── tests/                   Storefront.Api.Tests (outside backend/: the web SDK globs **/*.cs)
+├── database/upgrades/       baseline for databases created before the migrations
+├── docs/                    plan, runbook, ADRs, data model (in Portuguese)
 ├── scripts/backup.sh
 └── docker-compose.yml       db, redis, migrator, backend, frontend
 ```
@@ -264,50 +268,51 @@ Pharmacy-System-Demo
 
 ## CI/CD
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) em todo push e PR:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every push and PR:
 
-- **Backend** — build Release com `TreatWarningsAsErrors`, `dotnet format --verify-no-changes`,
-  `dotnet ef migrations has-pending-model-changes` (falha se o modelo divergir das
-  migrations) e `dotnet test`
+- **Backend** — Release build with `TreatWarningsAsErrors`, `dotnet format --verify-no-changes`,
+  `dotnet ef migrations has-pending-model-changes` (fails if the model drifts from
+  the migrations) and `dotnet test`
 - **Frontend** — `type-check`, `eslint`, `prettier --check`, `vitest`, `build`
-- **E2E** — Playwright em chromium
-- **Compose** — valida as duas stacks contra `.env.example`
+- **E2E** — Playwright on Chromium
+- **Compose** — validates both stacks against `.env.example`
 
-[`docker.yml`](.github/workflows/docker.yml) publica `storefront-backend`,
-`storefront-migrator` e `storefront-frontend` no GHCR e roda Trivy.
+[`docker.yml`](.github/workflows/docker.yml) publishes `storefront-backend`,
+`storefront-migrator` and `storefront-frontend` to GHCR and runs Trivy.
 
 ---
 
-## Estado e roadmap
+## Status and roadmap
 
-O plano completo, com os bugs encontrados e o que vem depois, está em
-[`docs/PLANO_DE_MELHORIAS.md`](docs/PLANO_DE_MELHORIAS.md).
+The full plan, with the bugs found and what comes next, is in
+[`docs/PLANO_DE_MELHORIAS.md`](docs/PLANO_DE_MELHORIAS.md) (in Portuguese).
 
-Limitações conhecidas, explicitamente:
+Known limitations, stated explicitly:
 
-- **Preview de link (Open Graph) é estático.** O crawler do WhatsApp não executa
-  JavaScript, então um título vindo de `store_settings` depois do mount nunca é
-  lido. Preview por promoção exige renderizar a página no servidor.
-- **Uma stack por loja.** Multi-tenant real (`tenant_id` + resolução por
-  subdomínio) só se paga com clientes suficientes; ver
+- **The link preview (Open Graph) is static.** WhatsApp's crawler does not run
+  JavaScript, so a title loaded from `store_settings` after mount is never read.
+  A preview per promotion needs the page rendered on the server.
+- **One stack per shop.** Real multi-tenancy (`tenant_id` + resolution by
+  subdomain) only pays off with enough customers; see
   [ADR 0005](docs/adr/0005-white-label-antes-de-multi-tenant.md).
-- **`name: pharmacy-system` no compose continua com o nome antigo.** Ele prefixa os
-  volumes, então trocá-lo sem migrar os dados sobe a stack vazia. Procedimento em
-  [`docs/OPERACOES.md`](docs/OPERACOES.md) §9; o ganho é só cosmético.
-- **`ItemPromotion` é produto e promoção ao mesmo tempo.** Separar em `Product` +
-  `Offer` é migração de dados, planejada e ainda não feita.
-- **Busca usa `LIKE '%termo%'`**, que não usa índice. Correto neste tamanho;
-  revisitar com dezenas de milhares de linhas.
+- **`name: pharmacy-system` in the compose file keeps the old name.** It
+  prefixes the volumes, so changing it without migrating the data starts the
+  stack empty. Procedure in [`docs/OPERACOES.md`](docs/OPERACOES.md) §9; the gain
+  is only cosmetic.
+- **`ItemPromotion` is product and promotion at once.** Splitting it into
+  `Product` + `Offer` is a data migration, planned and not yet done.
+- **Search uses `LIKE '%term%'`**, which cannot use an index. Fine at this size;
+  revisit at tens of thousands of rows.
 
 ---
 
-## Sobre
+## About
 
-Desenvolvido por **Eduardo Hipolito Anacleto** — Full-Stack Software Developer,
-Auckland, Nova Zelândia.
+Built by **Eduardo Hipolito Anacleto** — Full-Stack Software Developer,
+Auckland, New Zealand.
 
 - 📧 eduardohanacleto@gmail.com
 - 💼 <https://linkedin.com/in/eduardohipolitoanacleto>
 - 🐙 <https://github.com/EduardoHAnacleto>
 
-Licença: [MIT](LICENSE).
+License: [MIT](LICENSE).
