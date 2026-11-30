@@ -41,7 +41,17 @@
             </RouterLink>
           </li>
           <li class="nav-item">
-            <RouterLink to="/login" class="nav-link" active-class="active">
+            <!-- Signed in, the way back into the admin; "Log in" would ask for
+                 a session the visitor already has. -->
+            <RouterLink
+              v-if="auth.isAuthenticated"
+              to="/admin"
+              class="nav-link"
+              active-class="active"
+            >
+              {{ t('nav.admin') }}
+            </RouterLink>
+            <RouterLink v-else to="/login" class="nav-link" active-class="active">
               {{ t('nav.login') }}
             </RouterLink>
           </li>
@@ -54,10 +64,12 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 
 const { t } = useI18n()
 const settings = useSettingsStore()
+const auth = useAuthStore()
 </script>
 
 <style scoped>
