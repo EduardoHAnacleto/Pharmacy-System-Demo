@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import api from '@/services/api'
+import i18n from '@/i18n'
+import api, { apiError, UPLOAD_TIMEOUT_MS } from '@/services/api'
 import type { ItemPromotion, PromotionStatus } from '@/types/itemPromotion'
 import type { PagedResult } from '@/types/pagedResult'
 
@@ -9,7 +10,9 @@ import type { PagedResult } from '@/types/pagedResult'
 export interface PromotionCreatePayload {
   name: string
   price: number
-  priceBefore: number
+
+  /** Optional: null creates an item sold at a single price, with no strikethrough. */
+  priceBefore: number | null
   image: File
 
   dateStart: string
@@ -20,6 +23,9 @@ export interface PromotionCreatePayload {
   categoryId: number
   productType: string
 
+  /** Whether the item may only be dispensed against a prescription. */
+  requiresPrescription: boolean
+
   // createdByUserId / createdByUserName are not sent: the API derives them from
   // the authenticated caller's token.
 }
@@ -27,12 +33,13 @@ export interface PromotionCreatePayload {
 export interface PromotionUpdatePayload {
   name: string
   price: number
-  priceBefore: number
+  priceBefore: number | null
   dateStart: string
   dateEnd: string
   publish: boolean
   categoryId: number
   productType: string
+  requiresPrescription: boolean
 }
 
 export interface ReactivatePayload {
@@ -44,15 +51,17 @@ export interface ReactivatePayload {
   publish: boolean
 }
 
-function describeError(err: unknown, fallback: string): string {
-  if (typeof err === 'object' && err !== null && 'response' in err) {
-    const response = (err as { response?: { data?: unknown } }).response
-    if (typeof response?.data === 'string' && response.data.length > 0) {
-      return response.data
-    }
-  }
-
-  return err instanceof Error ? err.message : fallback
+/**
+ * The API's own sentence when it sent one - written for the shopkeeper, in the
+ * page's language (see Accept-Language in services/api.ts) - and the given
+ * fallback, translated, otherwise.
+ *
+ * Never the Error's own message. That was axios talking - "Request failed with
+ * status code 500", "timeout of 120000ms exceeded" - in English, on a
+ * Portuguese admin screen, to someone with no use for a status code.
+ */
+function describeError(err: unknown, fallbackKey: string): string {
+  return apiError(err)?.message ?? i18n.global.t(fallbackKey)
 }
 
 export const usePromotionsStore = defineStore('promotions', {
@@ -82,7 +91,7 @@ export const usePromotionsStore = defineStore('promotions', {
         const { data } = await api.get<ItemPromotion[]>('/item-promotions/all')
         this.promotions = data
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao carregar promoções')
+        this.error = describeError(err, 'errors.loadPromotions')
       } finally {
         this.loading = false
       }
@@ -101,7 +110,7 @@ export const usePromotionsStore = defineStore('promotions', {
         })
         this.archived = data.items
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao carregar promoções arquivadas')
+        this.error = describeError(err, 'errors.loadArchived')
       }
     },
 
@@ -127,7 +136,11 @@ export const usePromotionsStore = defineStore('promotions', {
 
       formData.append('name', payload.name)
       formData.append('price', payload.price.toString())
-      formData.append('priceBefore', payload.priceBefore.toString())
+      // Omitted rather than sent empty: multipart carries no null, and an empty
+      // string binds to 0 server-side, which fails the range check.
+      if (payload.priceBefore !== null) {
+        formData.append('priceBefore', payload.priceBefore.toString())
+      }
       formData.append('image', payload.image)
 
       formData.append('dateStart', payload.dateStart)
@@ -136,16 +149,20 @@ export const usePromotionsStore = defineStore('promotions', {
       formData.append('publish', String(payload.publish))
       formData.append('categoryId', payload.categoryId.toString())
       formData.append('productType', payload.productType)
+      formData.append('requiresPrescription', String(payload.requiresPrescription))
 
       try {
         const { data } = await api.post<ItemPromotion>('/item-promotions', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
+          // The client-wide limit is sized for small JSON reads; an image on a
+          // phone's uplink can legitimately take longer than that.
+          timeout: UPLOAD_TIMEOUT_MS,
         })
 
         this.promotions.unshift(data)
         return true
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao salvar promoção')
+        this.error = describeError(err, 'errors.savePromotion')
         return false
       }
     },
@@ -165,7 +182,38 @@ export const usePromotionsStore = defineStore('promotions', {
 
         return true
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao atualizar promoção')
+        this.error = describeError(err, 'errors.updatePromotion')
+        return false
+      }
+    },
+
+    /**
+     * ==========================
+     * REPLACE IMAGE (multipart/form-data)
+     * ==========================
+     * Its own request rather than a field of the update: the fields travel as
+     * JSON, and an edit that changes only the price should not re-upload a file.
+     * Only this promotion moves to the new artwork; others sharing the old one
+     * keep it.
+     */
+    async replaceImage(id: number, image: File) {
+      this.error = null
+
+      const formData = new FormData()
+      formData.append('image', image)
+
+      try {
+        const { data } = await api.put<ItemPromotion>(`/item-promotions/${id}/image`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: UPLOAD_TIMEOUT_MS,
+        })
+
+        const index = this.promotions.findIndex((p) => p.id === id)
+        if (index >= 0) this.promotions[index] = data
+
+        return true
+      } catch (err: unknown) {
+        this.error = describeError(err, 'errors.replaceImage')
         return false
       }
     },
@@ -185,7 +233,7 @@ export const usePromotionsStore = defineStore('promotions', {
         this.promotions = this.promotions.filter((p) => p.id !== id)
         return true
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao arquivar promoção')
+        this.error = describeError(err, 'errors.archivePromotion')
         return false
       }
     },
@@ -204,7 +252,7 @@ export const usePromotionsStore = defineStore('promotions', {
         this.promotions.unshift(data)
         return true
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao reativar promoção')
+        this.error = describeError(err, 'errors.reactivatePromotion')
         return false
       }
     },
@@ -226,7 +274,7 @@ export const usePromotionsStore = defineStore('promotions', {
         this.promotions.unshift(data)
         return true
       } catch (err: unknown) {
-        this.error = describeError(err, 'Erro ao duplicar promoção')
+        this.error = describeError(err, 'errors.duplicatePromotion')
         return false
       }
     },

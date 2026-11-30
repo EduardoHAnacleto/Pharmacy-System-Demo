@@ -1,0 +1,164 @@
+# Production stack for the Lightsail instance: the API and MySQL, nothing else.
+#
+# Not started by hand in normal operation. Every push to main that passes CI
+# deploys through bin/release, which picks the image tag, backs the database up,
+# waits for the API to report healthy and rolls back if it does not. For a look
+# at the running stack, bin/storefront-compose wraps `docker compose` with the
+# right project, directory, .env and tag:
+#
+#   sudo -u deploy /opt/storefront/current/bin/storefront-compose ps
+#   sudo -u deploy /opt/storefront/current/bin/storefront-compose logs -f api
+#
+# The storefront is on Cloudflare Pages and the promotion images in Cloudflare
+# R2; see deploy/README.md for the whole picture, and docs/adr/0009 and 0010 for
+# why.
+#
+# Nothing here publishes a port. The only way in for HTTP is the Cloudflare
+# Tunnel run by `cloudflared`, which dials OUT to Cloudflare and carries requests
+# for the API's hostname back to the `api` service. The Lightsail firewall keeps
+# SSH alone, for the deploys and for you. That is also what makes it safe for
+# the API to trust CF-Connecting-IP: no one but the tunnel can reach it to forge
+# one.
+#
+# Same `:?` guards as the root docker-compose.yml: a missing value stops compose
+# at load time with the variable's name instead of failing somewhere later.
+name: storefront
+
+# Docker keeps each container's output in a JSON file that, by default, grows
+# until the disk is full - on a small instance, a slow silent failure that ends
+# with MySQL unable to write. Three files of 10 MB per service, rotated.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    logging: *logging
+    # mysql:8.4 with low-memory.cnf baked in: mysql/Dockerfile says why it is
+    # not a bind mount. bin/release rebuilds it on every deploy; the cache makes
+    # that a no-op unless mysql/ changed.
+    build: ./mysql
+    image: storefront-db:local
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set it in .env, see .env.example}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set it in .env, see .env.example}
+      MYSQL_USER: ${MYSQL_USER:?set it in .env, see .env.example}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set it in .env, see .env.example}
+    volumes:
+      - db_data:/var/lib/mysql
+    # 127.0.0.1, not localhost: see the long note in the root docker-compose.yml.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks: [internal]
+
+  migrator:
+    logging: *logging
+    # The tag is always an immutable sha-<commit>, never `latest`: the deploy
+    # names the commit it is installing, and a rollback names an older one.
+    image: ${IMAGE_PREFIX:-ghcr.io/eduardohanacleto}/storefront-migrator:${IMAGE_TAG:?set by bin/release - use bin/storefront-compose}
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - --connection
+      - server=db;port=3306;database=${MYSQL_DATABASE};user=${MYSQL_USER};password=${MYSQL_PASSWORD}
+    networks: [internal]
+
+  api:
+    logging: *logging
+    image: ${IMAGE_PREFIX:-ghcr.io/eduardohanacleto}/storefront-backend:${IMAGE_TAG:?set by bin/release - use bin/storefront-compose}
+    restart: unless-stopped
+    # A ceiling, so a runaway API is killed and restarted on its own instead of
+    # the kernel choosing what to kill on a full 2 GB host - and its largest
+    # process is MySQL. .NET sizes its heap from this limit. The API idles well
+    # under 200 MB.
+    mem_limit: 768m
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: >-
+        server=db;port=3306;database=${MYSQL_DATABASE};user=${MYSQL_USER};password=${MYSQL_PASSWORD}
+
+      # The storefront's origin on Pages, e.g. https://loja.example.com. Only the
+      # admin calls and the login need it: the cacheable public reads answer
+      # any origin (see EdgeCacheableAttribute).
+      Cors__AllowedOrigins: ${STOREFRONT_ORIGIN:?set it in .env, see .env.example}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?set it in .env, see .env.example}
+
+      # Behind the tunnel every request comes from cloudflared; the visitor's
+      # address is in this header. Without it the per-IP login limit would be a
+      # single limit shared by everyone.
+      Proxy__ClientIpHeader: CF-Connecting-IP
+
+      # Promotion images in R2. The API writes through the S3 endpoint with a
+      # token scoped to this one bucket; browsers read from the bucket's custom
+      # domain, cached by Cloudflare, and never reach this host.
+      Storage__Provider: S3
+      Storage__PublicBaseUrl: ${R2_PUBLIC_BASE_URL:?set it in .env, see .env.example}
+      Storage__S3__ServiceUrl: https://${R2_ACCOUNT_ID:?set it in .env, see .env.example}.r2.cloudflarestorage.com
+      Storage__S3__Bucket: ${R2_BUCKET:?set it in .env, see .env.example}
+      Storage__S3__AccessKeyId: ${R2_ACCESS_KEY_ID:?set it in .env, see .env.example}
+      Storage__S3__SecretAccessKey: ${R2_SECRET_ACCESS_KEY:?set it in .env, see .env.example}
+
+      # First admin and first settings row, used only while their tables are
+      # empty - same contract as the root docker-compose.yml.
+      AdminSeed__Username: ${ADMIN_SEED_USERNAME:-}
+      AdminSeed__Password: ${ADMIN_SEED_PASSWORD:-}
+      AdminSeed__Email: ${ADMIN_SEED_EMAIL:-}
+      Store__Name: ${STORE_NAME:-}
+      Store__Currency: ${STORE_CURRENCY:-}
+      Store__Locale: ${STORE_LOCALE:-}
+      Store__CountryCode: ${STORE_COUNTRY_CODE:-}
+      Store__TimeZone: ${STORE_TIME_ZONE:-}
+      Store__LogoUrl: ${STORE_LOGO_URL:-}
+      Store__WhatsAppNumber: ${STORE_WHATSAPP_NUMBER:-}
+      Analytics__RawRetentionDays: ${ANALYTICS_RAW_RETENTION_DAYS:-90}
+      # Comma-separated, first one the default; empty enables every language.
+      Localization__EnabledLocales: ${ENABLED_LOCALES:-}
+
+      # Workstation GC: a fraction of server GC's memory on a 2-vCPU host, and
+      # this API is nowhere near the throughput where server GC pays off.
+      DOTNET_gcServer: "0"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:80/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks: [internal]
+
+  cloudflared:
+    logging: *logging
+    image: cloudflare/cloudflared:2026.11.2
+    restart: unless-stopped
+    mem_limit: 256m
+    # The tunnel's routes live in the Cloudflare dashboard (Networking >
+    # Tunnels > the tunnel > Routes > Add route > Published application): one
+    # hostname, api.<domain>, with Service URL http://api:80. The token is the
+    # tunnel's whole credential; keep it out of git.
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set it in .env, see .env.example}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [internal]
+
+volumes:
+  db_data:
+
+networks:
+  internal:
+    driver: bridge

@@ -1,7 +1,18 @@
 import { defineStore } from 'pinia'
 import axios from 'axios'
+import i18n from '@/i18n'
 import api from '@/services/api'
 import type { AuthResult } from '@/types/auth'
+
+/**
+ * Sent with the three calls that read or write the HttpOnly refresh cookie.
+ *
+ * The client sends no cookies by default (see api.ts). These must, and across
+ * origins a browser also drops the Set-Cookie of a login response unless the
+ * request was credentialed - so without this, login would succeed and the very
+ * next page load would find no session to restore.
+ */
+const WITH_REFRESH_COOKIE = { withCredentials: true } as const
 
 /**
  * Authentication state.
@@ -44,7 +55,11 @@ export const useAuthStore = defineStore('auth', {
      */
     async login(username: string, password: string): Promise<string | null> {
       try {
-        const { data } = await api.post<AuthResult>('/auth/login', { username, password })
+        const { data } = await api.post<AuthResult>(
+          '/auth/login',
+          { username, password },
+          WITH_REFRESH_COOKIE,
+        )
         this.apply(data)
         return null
       } catch (err: unknown) {
@@ -52,14 +67,14 @@ export const useAuthStore = defineStore('auth', {
 
         if (axios.isAxiosError(err)) {
           if (err.response?.status === 429) {
-            return 'Muitas tentativas. Tente novamente em alguns minutos.'
+            return i18n.global.t('auth.tooManyAttempts')
           }
           if (err.response?.status === 401) {
-            return 'Usuário ou senha incorretos.'
+            return i18n.global.t('auth.failed')
           }
         }
 
-        return 'Não foi possível entrar. Tente novamente.'
+        return i18n.global.t('auth.unavailable')
       }
     },
 
@@ -69,7 +84,7 @@ export const useAuthStore = defineStore('auth', {
      */
     async refresh(): Promise<boolean> {
       try {
-        const { data } = await api.post<AuthResult>('/auth/refresh')
+        const { data } = await api.post<AuthResult>('/auth/refresh', null, WITH_REFRESH_COOKIE)
         this.apply(data)
         return true
       } catch {
@@ -89,7 +104,7 @@ export const useAuthStore = defineStore('auth', {
 
     async logout() {
       try {
-        await api.post('/auth/logout')
+        await api.post('/auth/logout', null, WITH_REFRESH_COOKIE)
       } catch {
         // Revoking server-side is best effort; the local session goes either way.
       } finally {

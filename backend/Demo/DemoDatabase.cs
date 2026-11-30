@@ -1,8 +1,6 @@
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Storefront.Api.Data;
-using Storefront.Api.Hubs;
 using Storefront.Api.Services;
 
 namespace Storefront.Api.Demo;
@@ -16,8 +14,8 @@ namespace Storefront.Api.Demo;
 /// <item>seed a new InMemory store, under the next generation's name, invisible
 /// to requests;</item>
 /// <item>switch the active store to it atomically (<see cref="DemoDatabaseState"/>);</item>
-/// <item>only then invalidate the Redis cache scopes and tell open storefronts to
-/// reload;</item>
+/// <item>only then invalidate the read cache's scopes, so no reply cached from
+/// the previous store is served from the new one;</item>
 /// <item>after a grace period, delete the previous store and its image files,
 /// once requests that were still reading it have long finished.</item>
 /// </list>
@@ -27,8 +25,9 @@ namespace Storefront.Api.Demo;
 public static class DemoDatabase
 {
     /// <summary>
-    /// Redis cache scopes owned by the services that read the database. Redis
-    /// outlives every store generation, so they are invalidated after each swap.
+    /// Cache scopes owned by the services that read the database. The in-process
+    /// read cache (<see cref="IVersionedCache"/>) outlives every store
+    /// generation, so they are invalidated after each swap.
     /// </summary>
     private static readonly string[] CacheScopes = ["categories", "item-promotions", "store-settings"];
 
@@ -79,11 +78,11 @@ public static class DemoDatabase
 
             var previous = state.Activate(next);
 
+            // Open storefronts are not told: the storefront has no push channel
+            // since SignalR was removed upstream. They show the new store on their
+            // next load, and public reads cached at Cloudflare's edge expire
+            // within a minute (s-maxage, see EdgeCaching.cs).
             await InvalidateCachesAsync(services);
-
-            // Open storefronts reload instead of showing promotions that no longer exist.
-            await services.GetRequiredService<IHubContext<PromotionsHub>>()
-                .Clients.All.SendAsync("PromotionsChanged", ct);
 
             logger.LogInformation(
                 "Demo data rebuilt on {Reason}: now serving {Database} ({Summary}).",
@@ -130,7 +129,7 @@ public static class DemoDatabase
             await context.Database.EnsureDeletedAsync(stopping);
 
             foreach (var image in images)
-                storage.Delete(image);
+                await storage.DeleteAsync(image, stopping);
 
             logger.LogInformation(
                 "Retired demo store {Database} and {Count} image files.", databaseName, images.Count);
@@ -148,7 +147,7 @@ public static class DemoDatabase
 
     private static async Task InvalidateCachesAsync(IServiceProvider services)
     {
-        var cache = services.GetRequiredService<RedisService>();
+        var cache = services.GetRequiredService<IVersionedCache>();
 
         foreach (var scope in CacheScopes)
             await cache.InvalidateScopeAsync(scope);

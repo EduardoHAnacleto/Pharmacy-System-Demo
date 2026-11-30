@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#
+# `docker compose` for the release that is running: its project name, its
+# directory, the host's .env and its image tag, which no file holds.
+#
+#   sudo -u deploy /opt/storefront/current/bin/storefront-compose ps
+#   sudo -u deploy /opt/storefront/current/bin/storefront-compose logs -f api
+#   sudo -u deploy /opt/storefront/current/bin/storefront-compose exec db sh
+#
+# For changing what runs, deploy instead: a commit to main, or the Deploy
+# workflow by hand with an older commit to go back to it.
+set -euo pipefail
+
+ROOT=${STOREFRONT_ROOT:-/opt/storefront}
+PROJECT=storefront
+if [[ -f $ROOT/deploy.conf ]]; then
+  # shellcheck source=/dev/null
+  source "$ROOT/deploy.conf"
+fi
+
+current=$(readlink -f "$ROOT/current" 2>/dev/null) || true
+if [[ -z $current || ! -d $current ]]; then
+  echo "error: nothing has been deployed to $ROOT yet" >&2
+  exit 1
+fi
+
+IMAGE_TAG="sha-$(basename "$current")" exec docker compose \
+  --project-name "$PROJECT" \
+  --project-directory "$current" \
+  --file "$current/docker-compose.yml" \
+  --env-file "$ROOT/.env" \
+  "$@"

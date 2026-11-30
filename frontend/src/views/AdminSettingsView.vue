@@ -41,6 +41,70 @@
               <input id="logo-url" v-model="logoInput" class="form-control" maxlength="255" />
             </div>
 
+            <div class="col-md-6">
+              <label class="form-label" for="hero-image-url">{{ t('admin.heroImageUrl') }}</label>
+              <!-- The API's rule, checked here first so the mistake is pointed at
+                   on its own field rather than in the banner at the top. The
+                   title is what the browser adds to its own "match the requested
+                   format", which on its own does not say which format. -->
+              <input
+                id="hero-image-url"
+                v-model="heroImageInput"
+                class="form-control"
+                maxlength="255"
+                pattern="\s*(/(?!/)|https?://).*"
+                :title="t('admin.heroImageFormat')"
+                aria-describedby="hero-image-hint"
+                @change="previewHeroImage"
+              />
+              <small id="hero-image-hint" class="form-text">{{ t('admin.heroImageHint') }}</small>
+
+              <!--
+                Sent the moment it is chosen, and its address written into the
+                field above - the form then saves it with everything else, so a
+                picture uploaded and thought better of changes nothing until
+                Save. Only the three formats the API keeps: a phone then offers
+                its photos in one of them.
+
+                The preview has the hero's own 4:3 crop, so what is cut off here
+                is what the storefront cuts off.
+              -->
+              <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                <input
+                  id="hero-image-file"
+                  ref="heroFileInput"
+                  :key="heroFileKey"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  class="d-none"
+                  @change="uploadHeroImage"
+                />
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  :disabled="heroUploading"
+                  @click="heroFileInput?.click()"
+                >
+                  {{ heroUploading ? t('admin.heroImageUploading') : t('admin.heroImageUpload') }}
+                </button>
+                <img
+                  v-if="heroPreview"
+                  class="hero-preview"
+                  :src="heroPreview"
+                  :alt="t('admin.heroImagePreview')"
+                  width="96"
+                  height="72"
+                  @error="heroPreviewBroken = heroPreview"
+                />
+              </div>
+              <small v-if="heroUploadError" class="form-text text-danger d-block" role="alert">
+                {{ heroUploadError }}
+              </small>
+              <small v-else-if="heroUploaded" class="form-text text-muted d-block" role="status">
+                {{ t('admin.heroImageUploaded') }}
+              </small>
+            </div>
+
             <div class="col-md-3">
               <label class="form-label" for="primary-color">{{ t('admin.primaryColor') }}</label>
               <input
@@ -171,9 +235,14 @@
 
             <div class="col-md-3">
               <label class="form-label" for="locale">{{ t('admin.locale') }}</label>
+              <!--
+                Only the languages this deployment enables (ENABLED_LOCALES in
+                the API's .env), each named in itself: "English (New Zealand)"
+                is findable by someone who cannot read Portuguese.
+              -->
               <select id="locale" v-model="form.locale" class="form-select">
-                <option v-for="option in SUPPORTED_LOCALES" :key="option" :value="option">
-                  {{ option }}
+                <option v-for="option in enabledLocales" :key="option" :value="option">
+                  {{ localeName(option) }}
                 </option>
               </select>
             </div>
@@ -186,6 +255,7 @@
                 type="number"
                 step="0.01"
                 min="0"
+                required
                 class="form-control"
               />
             </div>
@@ -198,6 +268,7 @@
                 type="number"
                 step="0.01"
                 min="0"
+                required
                 class="form-control"
               />
             </div>
@@ -294,7 +365,7 @@
                     type="time"
                     class="form-control form-control-sm"
                     style="max-width: 8rem"
-                    :aria-label="`${t('weekday.' + weekday)} ${t('contact.open')}`"
+                    :aria-label="t('admin.opensAt', { day: t('weekday.' + weekday) })"
                   />
                   <span>–</span>
                   <input
@@ -302,7 +373,7 @@
                     type="time"
                     class="form-control form-control-sm"
                     style="max-width: 8rem"
-                    :aria-label="`${t('weekday.' + weekday)} ${t('contact.closed')}`"
+                    :aria-label="t('admin.closesAt', { day: t('weekday.' + weekday) })"
                   />
                   <button
                     type="button"
@@ -323,6 +394,52 @@
               </div>
             </div>
 
+            <!--
+              COMPLIANCE
+
+              What a customer looks for before sending money to a pharmacy they
+              have not used, and what the footer carried none of. Each line shows
+              only when filled in, so a shop mid-setup renders nothing rather
+              than an empty label.
+            -->
+            <div class="row g-3 mt-1">
+              <div class="col-md-4">
+                <label class="form-label" for="business-number">
+                  {{ t('admin.businessNumber') }}
+                </label>
+                <input
+                  id="business-number"
+                  v-model="businessNumberInput"
+                  class="form-control"
+                  maxlength="40"
+                />
+              </div>
+
+              <div class="col-md-4">
+                <label class="form-label" for="technical-manager">
+                  {{ t('admin.technicalManagerName') }}
+                </label>
+                <input
+                  id="technical-manager"
+                  v-model="technicalManagerNameInput"
+                  class="form-control"
+                  maxlength="120"
+                />
+              </div>
+
+              <div class="col-md-4">
+                <label class="form-label" for="technical-manager-license">
+                  {{ t('admin.technicalManagerLicense') }}
+                </label>
+                <input
+                  id="technical-manager-license"
+                  v-model="technicalManagerLicenseInput"
+                  class="form-control"
+                  maxlength="60"
+                />
+              </div>
+            </div>
+
             <div class="mt-3">
               <label class="form-label" for="footer-text">{{ t('admin.footerText') }}</label>
               <input id="footer-text" v-model="footerInput" class="form-control" maxlength="300" />
@@ -330,7 +447,9 @@
           </div>
         </div>
 
-        <button class="btn btn-primary" type="submit" :disabled="saving">
+        <!-- Not while a picture is on its way: saved now, the form would leave
+             out the address the upload is about to write into it. -->
+        <button class="btn btn-primary" type="submit" :disabled="saving || heroUploading">
           {{ saving ? t('common.saving') : t('common.save') }}
         </button>
       </form>
@@ -343,10 +462,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '@/stores/settings'
-import { SUPPORTED_LOCALES } from '@/i18n'
+import { enabledLocales, localeName } from '@/i18n'
+import { apiError } from '@/services/api'
+import { uploadImage } from '@/services/mediaService'
 import type { OpeningRange, StoreSettings } from '@/types/storeSettings'
+import { MAX_IMAGE_BYTES, megabytes } from '@/utils/imageUpload'
 
-const { t } = useI18n()
+const { t, te, locale } = useI18n()
 const settings = useSettingsStore()
 
 const weekdays = [1, 2, 3, 4, 5, 6, 7]
@@ -368,6 +490,7 @@ const error = ref<string | null>(null)
  */
 const taglineInput = nullable('tagline')
 const logoInput = nullable('logoUrl')
+const heroImageInput = nullable('heroImageUrl')
 const addressInput = nullable('address')
 const cityInput = nullable('city')
 const mapInput = nullable('mapQuery')
@@ -376,6 +499,9 @@ const whatsAppInput = nullable('whatsAppNumber')
 const emailInput = nullable('email')
 const instagramInput = nullable('instagramUrl')
 const facebookInput = nullable('facebookUrl')
+const businessNumberInput = nullable('businessNumber')
+const technicalManagerNameInput = nullable('technicalManagerName')
+const technicalManagerLicenseInput = nullable('technicalManagerLicense')
 const footerInput = nullable('footerText')
 
 function nullable(key: keyof StoreSettings) {
@@ -402,6 +528,7 @@ const citiesText = computed({
 onMounted(async () => {
   if (!settings.loaded) await settings.load()
   Object.assign(form, clone(settings.settings))
+  previewHeroImage()
 })
 
 // The store is also what the rest of the app renders from, so a reload elsewhere
@@ -409,9 +536,76 @@ onMounted(async () => {
 watch(
   () => settings.settings,
   (value) => {
-    if (!saving.value && !saved.value) Object.assign(form, clone(value))
+    if (saving.value || saved.value) return
+
+    Object.assign(form, clone(value))
+    previewHeroImage()
   },
 )
+
+/* ======================
+   HERO PICTURE
+====================== */
+const heroFileInput = ref<HTMLInputElement | null>(null)
+// A fresh input after every choice, so choosing the same file again - after a
+// failed upload, say - is still a change.
+const heroFileKey = ref(0)
+const heroUploading = ref(false)
+const heroUploaded = ref(false)
+const heroUploadError = ref<string | null>(null)
+
+/**
+ * What the preview shows: the saved picture, then each one uploaded, or typed
+ * and left. Not every keystroke - each half-typed address would be a request
+ * for a file that does not exist.
+ */
+const heroPreviewUrl = ref<string | null>(null)
+// The address that failed, as in HeroBanner: a new one gets its own chance.
+const heroPreviewBroken = ref<string | null>(null)
+
+const heroPreview = computed(() => {
+  const url = heroPreviewUrl.value?.trim()
+
+  return url && url !== heroPreviewBroken.value ? url : null
+})
+
+function previewHeroImage() {
+  heroPreviewUrl.value = form.heroImageUrl
+}
+
+async function uploadHeroImage(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  heroFileKey.value++
+  if (!file) return
+
+  heroUploaded.value = false
+
+  if (file.size > MAX_IMAGE_BYTES) {
+    // Refused before a byte is sent; the field keeps whatever it held.
+    heroUploadError.value = t('admin.imageTooLarge', {
+      size: megabytes(file.size, locale.value),
+      max: megabytes(MAX_IMAGE_BYTES, locale.value),
+    })
+    return
+  }
+
+  heroUploadError.value = null
+  heroUploading.value = true
+
+  try {
+    const asset = await uploadImage(file)
+
+    heroImageInput.value = asset.url
+    previewHeroImage()
+    heroUploaded.value = true
+  } catch (err) {
+    // The API's own sentence - the size limit, a file that is not a picture -
+    // in the page's language, under the field it is about.
+    heroUploadError.value = apiError(err)?.message ?? t('errors.uploadImage')
+  } finally {
+    heroUploading.value = false
+  }
+}
 
 function rangesFor(weekday: number): OpeningRange[] {
   form.openingHours[String(weekday)] ??= []
@@ -449,18 +643,34 @@ async function save() {
   }
 }
 
-/** Surfaces the API's own validation message, which names the offending field. */
+/**
+ * The API's own reason, in the page's language, after the label of the field
+ * it is about: "Nome da loja: Use no máximo 100 caracteres." The API's
+ * validation messages leave the field out - .NET would name it in English
+ * PascalCase - and key it instead: StoreName, OpeningHours[1][0].Open.
+ */
 function messageFor(err: unknown): string {
-  const response = (err as { response?: { data?: unknown } }).response
+  const error = apiError(err)
+  if (!error) return t('admin.saveFailed')
 
-  if (typeof response?.data === 'string' && response.data.length > 0) {
-    return response.data
-  }
+  const field = error.field?.replace(/^\$\./, '').split(/[.[]/)[0] ?? ''
+  const key = `admin.${field.charAt(0).toLowerCase()}${field.slice(1)}`
 
-  return t('admin.saveFailed')
+  return field && te(key) ? `${t(key)}: ${error.message}` : error.message
 }
 
 function clone(value: StoreSettings): StoreSettings {
   return JSON.parse(JSON.stringify(value)) as StoreSettings
 }
 </script>
+
+<style scoped>
+/* The hero's crop (HeroBanner.vue), at a size that fits beside the button. */
+.hero-preview {
+  width: 6rem;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.5rem;
+}
+</style>

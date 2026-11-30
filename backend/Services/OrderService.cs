@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
 using Storefront.Api.Data;
 using Storefront.Api.DTOs.Analytics;
 using Storefront.Api.Models;
@@ -37,21 +38,26 @@ namespace Storefront.Api.Services
 
         private readonly AppDbContext _context;
         private readonly ILogger<OrderService> _logger;
+        private readonly IStringLocalizer<SharedResource> _localizer;
 
-        public OrderService(AppDbContext context, ILogger<OrderService> logger)
+        public OrderService(
+            AppDbContext context,
+            ILogger<OrderService> logger,
+            IStringLocalizer<SharedResource> localizer)
         {
             _context = context;
             _logger = logger;
+            _localizer = localizer;
         }
 
         public async Task<CreateOrderResult> CreateAsync(
             CreateOrderDto dto, CancellationToken ct = default)
         {
             if (!FulfillmentTypes.Contains(dto.FulfillmentType))
-                return CreateOrderResult.Rejected("Tipo de entrega inválido.");
+                return CreateOrderResult.Rejected(_localizer["Tipo de entrega inválido."]);
 
             if (dto.Items.Count is 0 or > MaxItems)
-                return CreateOrderResult.Rejected("Pedido sem itens ou com itens em excesso.");
+                return CreateOrderResult.Rejected(_localizer["Pedido sem itens ou com itens em excesso."]);
 
             var referencedIds = dto.Items
                 .Where(i => i.PromotionId.HasValue)
@@ -67,7 +73,7 @@ namespace Storefront.Api.Services
                     .ToListAsync(ct);
 
                 if (known.Count != referencedIds.Count)
-                    return CreateOrderResult.Rejected("Pedido referencia promoção inexistente.");
+                    return CreateOrderResult.Rejected(_localizer["Pedido referencia promoção inexistente."]);
             }
 
             var items = dto.Items.ConvertAll(i => new OrderItem

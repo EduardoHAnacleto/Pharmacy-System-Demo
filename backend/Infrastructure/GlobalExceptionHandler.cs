@@ -1,5 +1,8 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
+using Storefront.Api.Localization;
 
 namespace Storefront.Api.Infrastructure
 {
@@ -16,8 +19,18 @@ namespace Storefront.Api.Infrastructure
     public class GlobalExceptionHandler : IExceptionHandler
     {
         private readonly ILogger<GlobalExceptionHandler> _logger;
+        private readonly EnabledLanguages _languages;
+        private readonly IStringLocalizer<SharedResource> _localizer;
 
-        public GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) => _logger = logger;
+        public GlobalExceptionHandler(
+            ILogger<GlobalExceptionHandler> logger,
+            EnabledLanguages languages,
+            IStringLocalizer<SharedResource> localizer)
+        {
+            _logger = logger;
+            _languages = languages;
+            _localizer = localizer;
+        }
 
         public async ValueTask<bool> TryHandleAsync(
             HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
@@ -37,11 +50,17 @@ namespace Storefront.Api.Infrastructure
                 httpContext.Request.Path,
                 traceId);
 
+            // The request's language, read here again: this handler runs outside
+            // UseRequestLanguage, and the UI culture set in there did not survive
+            // the exception's trip back out through its await.
+            CultureInfo.CurrentUICulture =
+                _languages.ForAcceptLanguage(httpContext.Request.GetTypedHeaders().AcceptLanguage);
+
             var problem = new ProblemDetails
             {
                 Status = StatusCodes.Status500InternalServerError,
-                Title = "Erro interno",
-                Detail = "Ocorreu um erro inesperado. Tente novamente.",
+                Title = _localizer["Erro interno"],
+                Detail = _localizer["Ocorreu um erro inesperado. Tente novamente."],
                 Instance = $"{httpContext.Request.Method} {httpContext.Request.Path}",
             };
 

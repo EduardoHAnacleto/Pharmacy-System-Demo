@@ -11,7 +11,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Storefront.Api.Data;
 using Storefront.Api.Demo;
 using Storefront.Api.DTOs.Auth;
-using Testcontainers.Redis;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -19,41 +18,26 @@ namespace Storefront.Api.Tests.Integration;
 
 /// <summary>
 /// Boots the API in the Portfolio environment: InMemory database, seeded demo
-/// shop, no MySQL. Only Redis is real, as it is in the demo stack.
+/// shop, in-process read cache. Nothing external - no MySQL, no Redis, no
+/// Docker - exactly like the demo stack, so these tests run anywhere.
 /// </summary>
 public class PortfolioFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private RedisContainer? _redis;
-
     /// <summary>Uploads land here, not in the source tree's wwwroot.</summary>
     private readonly string _webRoot =
         Path.Combine(Path.GetTempPath(), $"pharmacy-demo-tests-{Guid.NewGuid():N}");
 
-    public bool DockerAvailable { get; private set; }
-
-    public async Task InitializeAsync()
+    public Task InitializeAsync()
     {
-        try
-        {
-            _redis = new RedisBuilder().WithImage("redis:7").Build();
-            await _redis.StartAsync();
-            DockerAvailable = true;
-        }
-        catch (Exception)
-        {
-            DockerAvailable = false;
-            return;
-        }
-
         Directory.CreateDirectory(Path.Combine(_webRoot, "images", "promotions"));
         _ = Services;
+        return Task.CompletedTask;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(PortfolioEnvironment.Name);
         builder.UseWebRoot(_webRoot);
-        builder.UseSetting("ConnectionStrings:Redis", _redis!.GetConnectionString());
         builder.UseSetting("Demo:DatabaseName", $"tests-{Guid.NewGuid():N}");
         // Resets are driven explicitly by the tests below.
         builder.UseSetting("Demo:ResetIntervalHours", "0");
@@ -64,9 +48,6 @@ public class PortfolioFixture : WebApplicationFactory<Program>, IAsyncLifetime
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
-
-        if (_redis != null)
-            await _redis.DisposeAsync();
 
         if (Directory.Exists(_webRoot))
             Directory.Delete(_webRoot, recursive: true);
@@ -94,10 +75,9 @@ public class PortfolioModeTests
         _output = output;
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Startup_SeedsTheDemoShopWithoutADatabaseServer()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
         using var client = _fixture.CreateClient();
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
@@ -117,10 +97,9 @@ public class PortfolioModeTests
         Assert.Equal("image/png", image.Content.Headers.ContentType?.MediaType);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task DemoAccount_SignsInAndRefreshesThroughTheCookie()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
 
         // Server.CreateClient(): the factory's default client would consume Set-Cookie.
         using var client = _fixture.Server.CreateClient();
@@ -146,10 +125,9 @@ public class PortfolioModeTests
         Assert.Equal("Admin", result!.Role);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Reset_DiscardsWhatVisitorsChanged()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
         using var client = _fixture.CreateClient();
 
         var login = await client.PostAsJsonAsync(
@@ -177,10 +155,9 @@ public class PortfolioModeTests
     /// goes through Redis, while sign-in (users) and the insights funnel (orders)
     /// always read the database.
     /// </remarks>
-    [SkippableFact]
+    [Fact]
     public async Task Reset_NeverExposesAnEmptyOrHalfSeededStore()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
         using var client = _fixture.CreateClient();
 
         var token = await SignInAsync(client);
@@ -235,10 +212,9 @@ public class PortfolioModeTests
             + string.Join("; ", failures.Distinct().Take(5)));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Reset_KeepsThePreviousStoreReadableThenRetiresIt()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
 
         var state = _fixture.Services.GetRequiredService<DemoDatabaseState>();
         var previous = state.ActiveName;
@@ -271,10 +247,9 @@ public class PortfolioModeTests
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Swagger_IsPublishedInTheDemo()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
         using var client = _fixture.CreateClient();
 
         var response = await client.GetAsync("/swagger/v1/swagger.json");
@@ -282,27 +257,27 @@ public class PortfolioModeTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [SkippableFact]
-    public async Task Alerts_CarryTheValuesTheAdminWritesThemFrom()
+    [Fact]
+    public async Task Alerts_AreWrittenInTheVisitorsLanguage()
     {
-        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
         using var client = _fixture.CreateClient();
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", await SignInAsync(client));
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-NZ");
 
         using var alerts = await GetJsonAsync(client, "/api/v1/analytics/alerts");
 
-        // The seed has offers ending within the week. Their alert must carry the
-        // offer's name and end date, not only a Portuguese sentence: the admin
-        // writes the sentence in the shop's language (en-NZ here) from them.
+        // The seed has offers ending within the week; the demo admin reads about
+        // them in English, the language the demo opens in.
         var expiring = alerts.RootElement.EnumerateArray()
             .Where(a => a.GetProperty("kind").GetString() == "expiring")
+            .Select(a => a.GetProperty("message").GetString()!)
             .ToList();
         Assert.NotEmpty(expiring);
-        Assert.All(expiring, alert =>
+        Assert.All(expiring, message =>
         {
-            Assert.False(string.IsNullOrWhiteSpace(alert.GetProperty("promotionName").GetString()));
-            Assert.Equal(JsonValueKind.String, alert.GetProperty("date").ValueKind);
+            Assert.Contains("ends on", message);
+            Assert.DoesNotContain("termina em", message);
         });
     }
 

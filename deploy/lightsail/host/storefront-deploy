@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+#
+# The one command the CI's SSH key can run. Its line in the deploy user's
+# authorized_keys forces it, whatever the client asks for:
+#
+#   restrict,command="/opt/storefront/bin/storefront-deploy" ssh-ed25519 AAAA... ci
+#
+# The release workflow connects with `ssh deploy@<host> deploy <commit> <user>`
+# and writes a registry token on stdin: the job's own GITHUB_TOKEN, which dies
+# with the job, so the host keeps no credential for the image registry.
+#
+# What the key is worth to someone who steals it: deploying again a commit that
+# main already contains. Nothing else.
+#   - The deploy files (compose, scripts) come from the repository at that
+#     commit, through git, never from the caller. A caller who could send them
+#     could run any container, and on this host that is root.
+#   - Only commits main contains are accepted, so not a fork's pull request,
+#     which GitHub also serves from this repository.
+#   - `restrict` turns off forwarding, agents and terminals for the key.
+#
+# Copied here from each release that deploys cleanly, so it evolves with the
+# repository; host/bootstrap.sh installs the first copy.
+set -euo pipefail
+umask 027
+
+ROOT=${STOREFRONT_ROOT:-/opt/storefront}
+REPO_URL=https://github.com/EduardoHAnacleto/Pharmacy-System.git
+BRANCH=main
+# A fork deploys from its own repository: REPO_URL=... in deploy.conf.
+if [[ -f $ROOT/deploy.conf ]]; then
+  # shellcheck source=/dev/null
+  source "$ROOT/deploy.conf"
+fi
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# What the client asked for, as a forced command sees it; the arguments when
+# run by hand on the host.
+request=${SSH_ORIGINAL_COMMAND:-$*}
+read -r verb sha user extra <<<"$request" || true
+
+[[ ${verb:-} == deploy && -z ${extra:-} ]] \
+  || die "usage: deploy <commit, 40 hex characters> [registry user]"
+[[ $sha =~ ^[0-9a-f]{40}$ ]] \
+  || die "not a full commit id: $sha"
+[[ -z ${user:-} || $user =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\[bot\])?$ ]] \
+  || die "not a registry user name: $user"
+
+mkdir -p "$ROOT/state" "$ROOT/releases" "$ROOT/bin"
+
+# One deploy at a time. The workflow queues its own, but a deploy started by
+# hand on the host must not interleave with one from CI.
+exec 9>"$ROOT/state/deploy.lock"
+flock --nonblock 9 || die "another deploy is running"
+
+# The token, when the caller sent one. Read before anything slow, so the client
+# is not left waiting with its stdin open.
+token=""
+if [[ ! -t 0 ]]; then
+  IFS= read -r -t 10 token || true
+fi
+# Only what a GitHub token is made of (ghs_..., github_pat_...: letters,
+# digits, underscore). A client on Windows wraps the line in a UTF-8 BOM and a
+# \r, and logging in with those - or with them alone, for no token - fails the
+# deploy before it starts.
+token=${token//[^A-Za-z0-9_]/}
+
+say "fetching $BRANCH from $REPO_URL"
+if [[ ! -f $ROOT/repo/HEAD ]]; then
+  # Bare and without blobs: commits and trees only, and the few files a deploy
+  # reads are fetched when git archive asks for them.
+  git clone --quiet --bare --filter=blob:none "$REPO_URL" "$ROOT/repo"
+fi
+git -C "$ROOT/repo" fetch --quiet --filter=blob:none origin "+refs/heads/$BRANCH:refs/heads/$BRANCH"
+
+git -C "$ROOT/repo" merge-base --is-ancestor "$sha" "$BRANCH" 2>/dev/null \
+  || die "${sha:0:12} is not on $BRANCH: only commits $BRANCH contains are deployed"
+
+release=$ROOT/releases/$sha
+if [[ ! -d $release ]]; then
+  say "unpacking deploy/lightsail at ${sha:0:12}"
+  staging=$(mktemp -d "$ROOT/releases/.staging.XXXXXX")
+  git -C "$ROOT/repo" archive "$sha" deploy/lightsail \
+    | tar --extract --directory "$staging" --strip-components=2
+  # Renamed into place only once complete: a release directory either holds
+  # the whole commit or does not exist.
+  mv "$staging" "$release"
+fi
+
+[[ -x $release/bin/release ]] || die "${sha:0:12} has no deploy/lightsail/bin/release"
+
+if [[ -n $token ]]; then
+  # A configuration of its own, removed on the way out: the token never lands
+  # in the deploy user's ~/.docker.
+  DOCKER_CONFIG=$(mktemp -d)
+  export DOCKER_CONFIG
+  trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+  printf '%s' "$token" | docker login ghcr.io --username "${user:-token}" --password-stdin >/dev/null
+fi
+
+"$release/bin/release" "$sha"
+
+# The release is running: from now on, this commit's version of this script is
+# the one the key runs. Renamed into place, so the copy running now is not
+# rewritten under itself.
+install -m 0755 "$release/host/storefront-deploy" "$ROOT/bin/.storefront-deploy.new"
+mv -f "$ROOT/bin/.storefront-deploy.new" "$ROOT/bin/storefront-deploy"
+
+# The five newest releases stay, for a rollback that needs no network; the one
+# running is never removed, however old.
+find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended \
+  -regex '.*/[0-9a-f]{40}' -printf '%T@ %p\n' \
+  | sort -rn | tail -n +6 | cut -d' ' -f2- \
+  | while read -r old; do
+      [[ $old -ef $ROOT/current ]] || rm -rf "$old"
+    done
+
+# And their images, but only theirs: the API and migrator tags of releases no
+# longer kept. Never `docker image prune --all`, which takes every image no
+# container is using - other projects' on a shared Docker host, the base
+# images of the next build - and was found doing exactly that in testing. A
+# disk filled with old API images would stop MySQL as surely as one filled
+# with logs, so these do have to go.
+prefix=$(sed -n 's/^IMAGE_PREFIX=//p' "$ROOT/.env" | tail -n 1 | tr -d "\r\"'")
+prefix=${prefix:-ghcr.io/eduardohanacleto}
+docker image ls --format '{{.Repository}}:{{.Tag}}' \
+  | while read -r ref; do
+      [[ $ref == "$prefix"/storefront-backend:sha-* || $ref == "$prefix"/storefront-migrator:sha-* ]] \
+        || continue
+      # A container still using one makes `rm` refuse, which is what it should do.
+      [[ -d $ROOT/releases/${ref##*:sha-} ]] || docker image rm "$ref" >/dev/null 2>&1 || true
+    done
+
+say "deployed ${sha:0:12}"

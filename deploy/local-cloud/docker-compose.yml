@@ -1,0 +1,143 @@
+# The production split, on one machine, for local testing.
+#
+#   scripts/cloud-local-up.ps1
+#
+# Run it through that script: it generates .env.cloudsim, builds the storefront
+# against this API and serves it with `wrangler pages dev`, Cloudflare's own
+# Pages emulator.
+#
+#   Production (deploy/lightsail + Cloudflare) Here
+#   ------------------------------------     ------------------------------
+#   Pages, loja.<domain>                     wrangler pages dev, 127.0.0.1:8788
+#   API on Lightsail, Tunnel, api.<domain>     this `api`, 127.0.0.1:5101
+#   MySQL on Lightsail, low-memory.cnf         this `db`, the same .cnf
+#   R2 bucket on img.<domain>                MinIO, 127.0.0.1:9100
+#
+# What it reproduces is the part that broke when the pieces were split: the
+# storefront and the API on different origins (CORS, cookies, the analytics
+# beacon), images written through the S3 API and served from another host, and
+# the edge-cache headers on every public read. What it cannot reproduce is
+# Cloudflare's cache itself; the API's integration tests pin the headers that
+# drive it.
+name: storefront-cloudsim
+
+services:
+  db:
+    # The production image, low-memory.cnf baked in (see ../lightsail/mysql/Dockerfile).
+    build: ../lightsail/mysql
+    image: storefront-cloudsim-db:local
+    restart: "no"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/cloud-local-up.ps1}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?run scripts/cloud-local-up.ps1}
+      MYSQL_USER: ${MYSQL_USER:?run scripts/cloud-local-up.ps1}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/cloud-local-up.ps1}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  # Stands in for R2. MinIO stopped publishing images to Docker Hub; this tag is
+  # also on quay.io. Production never runs it.
+  storage:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    restart: "no"
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:?run scripts/cloud-local-up.ps1}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:?run scripts/cloud-local-up.ps1}
+    volumes:
+      - storage_data:/data
+    ports:
+      - "127.0.0.1:${SIM_STORAGE_PORT:-9100}:9000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Creates the bucket and makes it publicly readable, as R2's custom domain is.
+  storage-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    restart: "no"
+    depends_on:
+      storage:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mc alias set sim http://storage:9000 "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY" &&
+        mc mb --ignore-existing sim/${STORAGE_BUCKET} &&
+        mc anonymous set download sim/${STORAGE_BUCKET}
+    environment:
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY}
+
+  migrator:
+    build:
+      context: ../../backend
+      target: migrator
+    image: storefront-cloudsim-migrator:local
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - --connection
+      - server=db;port=3306;database=${MYSQL_DATABASE};user=${MYSQL_USER};password=${MYSQL_PASSWORD}
+
+  api:
+    build:
+      context: ../../backend
+      target: api
+    image: storefront-cloudsim-api:local
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+    environment:
+      # Production, as on Lightsail: no Swagger, no developer exception page, and the
+      # refresh cookie marked Secure (browsers accept that on 127.0.0.1).
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: >-
+        server=db;port=3306;database=${MYSQL_DATABASE};user=${MYSQL_USER};password=${MYSQL_PASSWORD}
+      Cors__AllowedOrigins: http://127.0.0.1:${SIM_PAGES_PORT:-8788},http://localhost:${SIM_PAGES_PORT:-8788}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?run scripts/cloud-local-up.ps1}
+      Proxy__ClientIpHeader: CF-Connecting-IP
+      Storage__Provider: S3
+      Storage__PublicBaseUrl: http://127.0.0.1:${SIM_STORAGE_PORT:-9100}/${STORAGE_BUCKET}
+      Storage__S3__ServiceUrl: http://storage:9000
+      Storage__S3__Bucket: ${STORAGE_BUCKET}
+      Storage__S3__AccessKeyId: ${STORAGE_ACCESS_KEY}
+      Storage__S3__SecretAccessKey: ${STORAGE_SECRET_KEY}
+      AdminSeed__Username: ${ADMIN_SEED_USERNAME}
+      AdminSeed__Password: ${ADMIN_SEED_PASSWORD}
+      Store__Name: Loja de Teste (nuvem local)
+      Store__Currency: BRL
+      Store__Locale: pt-BR
+      Store__CountryCode: BR
+      Store__TimeZone: America/Sao_Paulo
+      # ENABLED_LOCALES in .env.cloudsim: comma-separated, first one the
+      # default; empty enables every language.
+      Localization__EnabledLocales: ${ENABLED_LOCALES:-}
+      DOTNET_gcServer: "0"
+    ports:
+      - "127.0.0.1:${SIM_API_PORT:-5101}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:80/health/ready || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  db_data:
+  storage_data:

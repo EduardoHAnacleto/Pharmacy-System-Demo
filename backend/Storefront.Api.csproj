@@ -27,6 +27,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" Version="4.0.104.12" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.9" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.9" />
     <!-- Used only by the Portfolio demo environment (see Demo/). -->
@@ -46,12 +47,17 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" Version="1.15.0" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
-    <PackageReference Include="StackExchange.Redis" Version="2.9.32" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.1" />
   </ItemGroup>
 
   <ItemGroup>
     <Folder Include="wwwroot\images\promotions\" />
+  </ItemGroup>
+
+  <!-- PromotionMaintenanceService.RunOnceAsync is internal so a test can run one
+       sweep without waiting an hour for the timer; nothing else uses this. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Storefront.Api.Tests" />
   </ItemGroup>
 
   <!-- Product artwork for the Portfolio demo's seed data. Embedded rather than

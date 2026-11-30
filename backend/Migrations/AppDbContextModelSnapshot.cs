@@ -243,7 +243,7 @@ namespace Storefront.Api.Migrations
                         .HasColumnType("decimal(10,2)")
                         .HasColumnName("price");
 
-                    b.Property<decimal>("PriceBefore")
+                    b.Property<decimal?>("PriceBefore")
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)")
                         .HasColumnName("price_before");
@@ -253,6 +253,10 @@ namespace Storefront.Api.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)")
                         .HasColumnName("product_type");
+
+                    b.Property<bool>("RequiresPrescription")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("requires_prescription");
 
                     b.Property<int?>("SourcePromotionId")
                         .HasColumnType("int")
@@ -555,6 +559,11 @@ namespace Storefront.Api.Migrations
                         .HasColumnType("varchar(200)")
                         .HasColumnName("address");
 
+                    b.Property<string>("BusinessNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)")
+                        .HasColumnName("business_number");
+
                     b.Property<string>("City")
                         .HasMaxLength(100)
                         .HasColumnType("varchar(100)")
@@ -610,6 +619,11 @@ namespace Storefront.Api.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("varchar(300)")
                         .HasColumnName("footer_text");
+
+                    b.Property<string>("HeroImageUrl")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("hero_image_url");
 
                     b.Property<string>("InstagramUrl")
                         .HasMaxLength(255)
@@ -672,6 +686,16 @@ namespace Storefront.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)")
                         .HasColumnName("tagline");
+
+                    b.Property<string>("TechnicalManagerLicense")
+                        .HasMaxLength(60)
+                        .HasColumnType("varchar(60)")
+                        .HasColumnName("technical_manager_license");
+
+                    b.Property<string>("TechnicalManagerName")
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)")
+                        .HasColumnName("technical_manager_name");
 
                     b.Property<string>("TimeZone")
                         .IsRequired()

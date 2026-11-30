@@ -166,7 +166,7 @@
 
             <ul class="list-unstyled small mb-3">
               <li v-for="item in cart.items" :key="item.id">
-                {{ item.name }} x{{ item.quantity }}
+                {{ item.name }} ×{{ item.quantity }}
               </li>
             </ul>
 
@@ -416,6 +416,7 @@ async function confirmOrder() {
         `📍 *${t('checkout.deliveryAddress')}*`,
         checkout.street && `${t('checkout.street')}: ${checkout.street}`,
         checkout.number && `${t('checkout.number')}: ${checkout.number}`,
+        checkout.complement && `${t('checkout.complement')}: ${checkout.complement}`,
         checkout.neighborhood && `${t('checkout.neighborhood')}: ${checkout.neighborhood}`,
         checkout.city && `${t('checkout.city')}: ${checkout.city}`,
         checkout.collectPostalCode &&

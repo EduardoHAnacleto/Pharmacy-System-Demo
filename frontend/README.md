@@ -39,7 +39,7 @@ src/
 ├── components/     reutilizáveis
 ├── layouts/        MainLayout: navbar, router-view, footer, botões flutuantes
 ├── stores/         Pinia: settings, cart, checkout, promotions, auth
-├── services/       clientes HTTP e SignalR
+├── services/       cliente HTTP (api.ts) e serviços por recurso
 ├── composables/    useJsonLd
 ├── hooks/          useInfinitePromotions
 ├── i18n/           locales/pt-BR.ts e locales/en-NZ.ts

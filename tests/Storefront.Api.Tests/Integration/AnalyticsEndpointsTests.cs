@@ -368,6 +368,86 @@ public class AnalyticsEndpointsTests
     }
 
     // ===============================
+    // RANGES
+    // ===============================
+
+    [SkippableFact]
+    public async Task Funnel_ARangeThatEndedYesterday_LeavesOutToday()
+    {
+        // Today is read live from the raw events; a past range must read only the
+        // rollup, or last week's report would grow while the admin looks at it.
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = await AuthenticatedClientAsync();
+
+        var yesterday = DateTime.UtcNow.Date.AddDays(-1);
+        var lastWeek = $"from={yesterday.AddDays(-6):yyyy-MM-dd}&to={yesterday:yyyy-MM-dd}";
+
+        var before = await FunnelAsync(client, lastWeek);
+        await TrackAsync((AnalyticsEventType.PromotionView, null, NewSession()));
+        var after = await FunnelAsync(client, lastWeek);
+
+        Assert.Equal(before.PromotionViews, after.PromotionViews);
+    }
+
+    [SkippableFact]
+    public async Task Funnel_ARangeInTheFuture_IsEmpty()
+    {
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = await AuthenticatedClientAsync();
+
+        await TrackAsync((AnalyticsEventType.PromotionView, null, NewSession()));
+
+        var tomorrow = DateTime.UtcNow.Date.AddDays(1);
+        var funnel = await FunnelAsync(client, $"from={tomorrow:yyyy-MM-dd}&to={tomorrow.AddDays(7):yyyy-MM-dd}");
+
+        Assert.Equal(0, funnel.PromotionViews);
+    }
+
+    [SkippableFact]
+    public async Task Reports_DefaultToTheLastThirtyDays_AndReadAReversedRangeTheRightWayRound()
+    {
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = await AuthenticatedClientAsync();
+
+        await TrackAsync((AnalyticsEventType.PromotionView, null, NewSession()));
+
+        var today = DateTime.UtcNow.Date;
+        var start = today.AddDays(-30);
+
+        var explicitRange = await FunnelAsync(client, $"from={start:yyyy-MM-dd}&to={today:yyyy-MM-dd}");
+        var reversed = await FunnelAsync(client, $"from={today:yyyy-MM-dd}&to={start:yyyy-MM-dd}");
+        var defaulted = (await client.GetFromJsonAsync<FunnelDto>("/api/v1/analytics/funnel"))!;
+
+        Assert.True(explicitRange.PromotionViews > 0);
+        Assert.Equal(explicitRange.PromotionViews, reversed.PromotionViews);
+        Assert.Equal(explicitRange.PromotionViews, defaulted.PromotionViews);
+    }
+
+    [SkippableFact]
+    public async Task PromotionPerformance_ReplacesAnUnreasonableLimitWithTheDefault()
+    {
+        // limit=5000 would be a full scan anyone holding the admin URL could
+        // repeat; limit=0 an empty table that reads as "nothing sold".
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = await AuthenticatedClientAsync();
+
+        for (var i = 0; i < 21; i++)
+        {
+            var id = await CreatePromotionAsync(client, $"Limite {i} {Guid.NewGuid():N}"[..20]);
+            await TrackAsync((AnalyticsEventType.PromotionView, id, NewSession()));
+        }
+
+        async Task<int> RowsFor(int limit) =>
+            (await client.GetFromJsonAsync<List<PromotionPerformanceDto>>(
+                $"/api/v1/analytics/promotions?{TodayRange}&limit={limit}"))!.Count;
+
+        Assert.Equal(3, await RowsFor(3));
+        Assert.Equal(20, await RowsFor(0));
+        Assert.Equal(20, await RowsFor(-5));
+        Assert.Equal(20, await RowsFor(5000));
+    }
+
+    // ===============================
     // HELPERS
     // ===============================
 

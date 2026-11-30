@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+#
+# Installs one release: the images built from <commit>, run with the deploy
+# files of that same commit - the directory this script sits in.
+#
+#   1. pull the API and migrator images tagged sha-<commit>
+#   2. rebuild the database image (cached: a no-op unless mysql/ changed)
+#   3. dump the database, when there is one, before any migration touches it
+#   4. start the database, run the migrations, start the API, and wait for
+#      /health/ready - up to WAIT_SECONDS
+#   5. on success, start the tunnel and point /opt/storefront/current here;
+#      on failure, bring the previous release back and exit non-zero
+#
+# storefront-deploy runs this. By hand, to redo a deploy from the host:
+#   /opt/storefront/releases/<commit>/bin/release <commit>
+#
+# A rollback does not undo migrations: the previous API runs against the newer
+# schema. That is safe while a migration only adds - a column or table an
+# older API does not know about, it ignores. One that drops or renames has to
+# ship in two releases: the code that stops using the thing first, the
+# migration that removes it after. The dump from step 3 is the way back
+# otherwise.
+set -euo pipefail
+
+sha=${1:?usage: release <commit>}
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "error: not a full commit id: $sha" >&2; exit 1; }
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ROOT=${STOREFRONT_ROOT:-/opt/storefront}
+PROJECT=storefront
+WAIT_SECONDS=${WAIT_SECONDS:-300}
+if [[ -f $ROOT/deploy.conf ]]; then
+  # shellcheck source=/dev/null
+  source "$ROOT/deploy.conf"
+fi
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+[[ -f $ROOT/.env ]] || die "$ROOT/.env is missing: copy .env.example there and fill it in"
+
+# docker compose for one release. The tag goes in through the environment,
+# which wins over the .env file, so nothing on disk has to be edited per deploy.
+compose() {
+  local commit=$1 dir=$2
+  shift 2
+  IMAGE_TAG="sha-$commit" docker compose \
+    --project-name "$PROJECT" \
+    --project-directory "$dir" \
+    --file "$dir/docker-compose.yml" \
+    --env-file "$ROOT/.env" \
+    "$@"
+}
+
+previous=""
+if [[ -L $ROOT/current ]]; then
+  previous=$(basename "$(readlink -f "$ROOT/current")")
+fi
+
+# Back to the release that was running, if there is one and it is not this one.
+rollback() {
+  if [[ -z $previous || $previous == "$sha" || ! -d $ROOT/releases/$previous ]]; then
+    say "no earlier release to go back to; the stack stays as it is"
+    return
+  fi
+
+  say "rolling back to ${previous:0:12}"
+  compose "$previous" "$ROOT/releases/$previous" \
+    up --detach --wait --wait-timeout "$WAIT_SECONDS" db migrator api \
+    || say "the rollback did not come up healthy either; see the logs above"
+}
+
+say "pulling the images for ${sha:0:12}"
+compose "$sha" "$here" pull --quiet migrator api cloudflared
+
+say "building the database image"
+compose "$sha" "$here" build --quiet db
+
+if [[ -n $(compose "$sha" "$here" ps --quiet --status running db) ]]; then
+  say "dumping the database before migrating"
+  "$here/bin/backup" --local "pre-${sha:0:12}"
+fi
+
+say "starting; waiting up to ${WAIT_SECONDS}s for the API to report healthy"
+if ! compose "$sha" "$here" up --detach --wait --wait-timeout "$WAIT_SECONDS" --remove-orphans \
+  db migrator api; then
+  compose "$sha" "$here" logs --no-color --tail 60 migrator api >&2 || true
+  rollback
+  die "${sha:0:12} did not come up healthy"
+fi
+
+# Not waited on: the tunnel has no health check of its own, and whether it
+# carries traffic is what the workflow checks next, from outside. --no-deps:
+# its dependencies are up and healthy already, and walking the chain again
+# would run the migrations a second time.
+compose "$sha" "$here" up --detach --no-deps cloudflared
+
+# Repointed in one step, so `current` never names a missing directory.
+ln -s "$here" "$ROOT/.current.new"
+mv -T "$ROOT/.current.new" "$ROOT/current"
+printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$sha" >>"$ROOT/state/history"
+
+# Old images are removed by storefront-deploy, once it has decided which
+# releases to keep.
+say "running ${sha:0:12}"

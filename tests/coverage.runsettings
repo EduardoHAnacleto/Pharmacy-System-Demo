@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Backend coverage:
+
+    dotnet test tests/Storefront.Api.Tests/Storefront.Api.Tests.csproj \
+      -/-settings tests/coverage.runsettings -/-collect "XPlat Code Coverage"
+
+  (double dashes; XML comments cannot contain them.) Cobertura XML lands under
+  tests/Storefront.Api.Tests/TestResults/<guid>/.
+
+  Only the API assembly is measured, and only generated code is left out: the
+  EF migrations and their model snapshot are emitted by `dotnet ef`, and a test
+  that "covers" them would only prove the generator ran.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[Storefront.Api]*</Include>
+          <ExcludeByFile>**/Migrations/*.cs</ExcludeByFile>
+          <ExcludeByAttribute>GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>
+          <SkipAutoProps>true</SkipAutoProps>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

@@ -179,21 +179,8 @@ namespace Storefront.Api.DTOs.Analytics
     public class OperationalAlertDto
     {
         public string Kind { get; set; } = string.Empty;
-
-        /// <summary>
-        /// The alert as a sentence in Portuguese. Kept for existing clients; the
-        /// admin writes the sentence in the shop's language from Kind and the
-        /// values below.
-        /// </summary>
         public string Message { get; set; } = string.Empty;
         public int? PromotionId { get; set; }
-        public string? PromotionName { get; set; }
-
-        /// <summary>The date the alert refers to: an expiring offer's end date.</summary>
-        public DateTime? Date { get; set; }
-
-        /// <summary>How many offers the alert covers, for alerts about several.</summary>
-        public int? Count { get; set; }
     }
 
     public class SalesSummaryDto

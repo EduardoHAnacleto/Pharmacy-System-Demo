@@ -12,28 +12,34 @@
     <div v-else class="row">
       <!-- LIST -->
       <div class="col-lg-8">
+        <!--
+          Wraps: on a phone the controls drop under the product instead of
+          pushing "Remover" past the edge (62-84 px of overflow on a Pixel 7 and
+          an iPhone 14 before). min-width: 0 lets a long name wrap rather than
+          hold the row open.
+        -->
         <div
           v-for="item in cart.items"
           :key="item.id"
-          class="d-flex align-items-center justify-content-between border-bottom py-3"
+          class="d-flex flex-wrap align-items-center justify-content-between gap-3 border-bottom py-3"
         >
-          <div class="d-flex align-items-center gap-3">
+          <div class="d-flex align-items-center gap-3 flex-grow-1" style="min-width: 0">
             <img
-              :src="apiUrl(item.imageUrl)"
+              :src="item.imageUrl"
               :alt="item.name"
               class="rounded"
               style="width: 80px; height: 80px; object-fit: cover"
             />
 
-            <div>
-              <h6 class="mb-1">{{ item.name }}</h6>
+            <div style="min-width: 0">
+              <h6 class="mb-1 text-break">{{ item.name }}</h6>
               <small class="text-muted">
                 {{ formatMoney(item.price) }}
               </small>
             </div>
           </div>
 
-          <div class="d-flex align-items-center gap-3">
+          <div class="d-flex align-items-center gap-3 ms-auto">
             <!-- QUANTITY -->
             <div class="d-flex align-items-center">
               <button
@@ -72,6 +78,19 @@
       <div class="col-lg-4">
         <div class="card shadow-sm p-3">
           <h5 class="mb-3">{{ t('cart.summary') }}</h5>
+
+          <!-- PRESCRIPTION -->
+          <!--
+            Said once, here, rather than repeated on every line that needs it.
+            The customer needs to know to bring the paper; hearing it four times
+            does not make it four times truer. Above the fulfilment choice
+            because it bears on that choice — collection is the option that works
+            when a prescription has to change hands.
+          -->
+          <div v-if="cart.hasPrescriptionItems" class="alert alert-warning py-2 px-3 small mb-3">
+            <i class="bi bi-clipboard2-pulse me-1" aria-hidden="true"></i>
+            {{ t('cart.prescriptionNotice') }}
+          </div>
 
           <!-- FULFILMENT -->
           <div class="mb-3">
@@ -135,7 +154,6 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useCartStore } from '@/stores/cart'
 import { track } from '@/services/analytics'
-import { apiUrl } from '@/services/apiBase'
 import { formatMoney } from '@/utils/format'
 
 const { t } = useI18n()

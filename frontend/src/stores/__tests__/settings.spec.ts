@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import i18n, { DEFAULT_LOCALE, setLocale } from '@/i18n'
 import { useSettingsStore } from '@/stores/settings'
+import { RETRY_DELAYS_MS } from '@/utils/retryDelays'
 import * as service from '@/services/storeSettingsService'
 import { DEFAULT_SETTINGS, type StoreSettings } from '@/types/storeSettings'
 
@@ -15,6 +17,50 @@ describe('settings store', () => {
   })
 
   describe('load', () => {
+    // A failed load schedules its own retries. Fake timers keep those inside
+    // the test that caused them instead of firing into the next one.
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      useSettingsStore().cancelRetry()
+      vi.useRealTimers()
+    })
+
+    it('retries on its own when only the settings failed', async () => {
+      // The grid's "try again" exists only while the grid has failed. When the
+      // settings were the only casualty - a blip between two requests sent in
+      // the same instant - nothing on the page would ever ask again.
+      vi.spyOn(service, 'getStoreSettings')
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(shop({ storeName: 'Loja de Teste' }))
+
+      const settings = useSettingsStore()
+      await settings.load()
+      expect(settings.error).not.toBeNull()
+
+      await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0])
+
+      expect(settings.error).toBeNull()
+      expect(settings.settings.storeName).toBe('Loja de Teste')
+    })
+
+    it('gives up after the last scheduled retry', async () => {
+      // A real outage must not turn every open tab into a steady drip of
+      // requests against a host that is down.
+      const fetch = vi.spyOn(service, 'getStoreSettings').mockRejectedValue(new Error('offline'))
+
+      const settings = useSettingsStore()
+      await settings.load()
+
+      for (const delay of RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay)
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(fetch).toHaveBeenCalledTimes(1 + RETRY_DELAYS_MS.length)
+      expect(settings.error).not.toBeNull()
+    })
+
     it('keeps the storefront usable when the API fails', async () => {
       vi.spyOn(service, 'getStoreSettings').mockRejectedValue(new Error('offline'))
 
@@ -26,6 +72,48 @@ describe('settings store', () => {
       expect(settings.error).not.toBeNull()
       expect(settings.loaded).toBe(true)
       expect(settings.settings.storeName).toBe(DEFAULT_SETTINGS.storeName)
+    })
+
+    it('keeps the error until a retry has actually succeeded', async () => {
+      // HeroBanner hides its delivery promises while `error` is set. A retry
+      // that cleared it up front, with `loaded` already true and the settings
+      // still the defaults, let the banner print "free delivery" for a shop
+      // that charges, for as long as the request took.
+      let release: (value: StoreSettings) => void = () => {}
+
+      vi.spyOn(service, 'getStoreSettings')
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockReturnValueOnce(
+          new Promise<StoreSettings>((resolve) => {
+            release = resolve
+          }),
+        )
+
+      const settings = useSettingsStore()
+      await settings.load()
+
+      const retry = settings.load()
+      expect(settings.error).not.toBeNull()
+
+      release(shop({ storeName: 'Loja de Teste' }))
+      await retry
+
+      expect(settings.error).toBeNull()
+      expect(settings.settings.storeName).toBe('Loja de Teste')
+    })
+
+    it("switches the storefront to the shop's language", async () => {
+      // On the first load and on a retry alike — main.ts used to apply it once,
+      // so a shop recovered by "try again" stayed in the fallback language.
+      vi.spyOn(service, 'getStoreSettings').mockResolvedValue(shop({ locale: 'en-NZ' }))
+
+      const settings = useSettingsStore()
+      await settings.load()
+
+      expect(i18n.global.locale.value).toBe('en-NZ')
+      expect(document.documentElement.lang).toBe('en-NZ')
+
+      setLocale(DEFAULT_LOCALE)
     })
 
     it('publishes the shop colours as CSS custom properties', async () => {

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Localization;
 using Storefront.Api.DTOs.Auth;
 using Storefront.Api.Services;
 
@@ -21,11 +22,16 @@ namespace Storefront.Api.Controllers
 
         private readonly AuthService _authService;
         private readonly IWebHostEnvironment _environment;
+        private readonly IStringLocalizer<SharedResource> _localizer;
 
-        public AuthController(AuthService authService, IWebHostEnvironment environment)
+        public AuthController(
+            AuthService authService,
+            IWebHostEnvironment environment,
+            IStringLocalizer<SharedResource> localizer)
         {
             _authService = authService;
             _environment = environment;
+            _localizer = localizer;
         }
 
         // ===============================
@@ -42,7 +48,7 @@ namespace Storefront.Api.Controllers
             {
                 // One message for every failure mode. Distinguishing "no such user"
                 // from "wrong password" hands an attacker a list of valid accounts.
-                return Unauthorized("Usuário ou senha incorretos.");
+                return Unauthorized(_localizer["Usuário ou senha incorretos."].Value);
             }
 
             return Ok(BuildResult(outcome));
@@ -62,7 +68,7 @@ namespace Storefront.Api.Controllers
             if (!outcome.Succeeded)
             {
                 ClearRefreshCookie();
-                return Unauthorized("Sessão expirada.");
+                return Unauthorized(_localizer["Sessão expirada."].Value);
             }
 
             return Ok(BuildResult(outcome));

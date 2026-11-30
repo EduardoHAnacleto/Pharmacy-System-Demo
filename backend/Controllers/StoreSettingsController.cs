@@ -1,7 +1,7 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Storefront.Api.DTOs.Store;
+using Storefront.Api.Infrastructure;
 using Storefront.Api.Models;
 using Storefront.Api.Services;
 
@@ -27,14 +27,14 @@ namespace Storefront.Api.Controllers
 
         public StoreSettingsController(IStoreSettingsService settings) => _settings = settings;
 
-        private int CurrentUserId =>
-            int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+        private int CurrentUserId => User.UserId();
 
-        private string CurrentUserName => User.Identity?.Name ?? "unknown";
+        private string CurrentUserName => User.UserName();
 
         /// <summary>Returns the shop's public configuration.</summary>
         [HttpGet]
         [AllowAnonymous]
+        [EdgeCacheable]
         public async Task<ActionResult<StoreSettingsDto>> Get(CancellationToken ct) =>
             Ok(await _settings.GetAsync(ct));
 
@@ -44,9 +44,10 @@ namespace Storefront.Api.Controllers
         public async Task<ActionResult<StoreSettingsDto>> Update(
             [FromBody] StoreSettingsUpdateDto dto, CancellationToken ct)
         {
-            // Annotations cover shape; this covers coherence — an unknown time zone,
-            // a shop with neither delivery nor pickup, an inverted opening range.
-            var error = StoreSettingsService.Validate(dto);
+            // Annotations cover shape; this covers coherence — a language this
+            // deployment does not offer, an unknown time zone, a shop with neither
+            // delivery nor pickup, an inverted opening range.
+            var error = _settings.Validate(dto);
 
             if (error != null)
                 return BadRequest(error);

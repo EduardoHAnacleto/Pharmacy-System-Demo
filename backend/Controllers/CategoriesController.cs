@@ -1,7 +1,7 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Storefront.Api.DTOs.ItemPromotion;
+using Storefront.Api.Infrastructure;
 using Storefront.Api.Models;
 using Storefront.Api.Services;
 
@@ -30,10 +30,9 @@ namespace Storefront.Api.Controllers
             _promotions = promotions;
         }
 
-        private int CurrentUserId =>
-            int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+        private int CurrentUserId => User.UserId();
 
-        private string CurrentUserName => User.Identity?.Name ?? "unknown";
+        private string CurrentUserName => User.UserName();
 
         /// <summary>Lists categories for the admin screen.</summary>
         [HttpGet]

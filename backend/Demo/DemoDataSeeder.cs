@@ -442,7 +442,9 @@ public static class DemoDataSeeder
         if (minutesToday < 10)
             return rows;
 
-        var visible = sellable.Where(p => p.IsVisibleAt(now)).ToList();
+        // The storefront's own visibility rule, compiled for entities in memory.
+        var isVisible = PromotionWindow.VisibleAt(now).Compile();
+        var visible = sellable.Where(isVisible).ToList();
 
         for (var i = 0; i < 12 && visible.Count > 0; i++)
         {

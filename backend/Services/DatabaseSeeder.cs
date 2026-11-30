@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Storefront.Api.Data;
+using Storefront.Api.Localization;
 using Storefront.Api.Models;
 
 namespace Storefront.Api.Services
@@ -86,9 +87,21 @@ namespace Storefront.Api.Services
             if (!string.IsNullOrWhiteSpace(currency))
                 settings.Currency = currency.ToUpperInvariant();
 
+            // As this deployment spells it, and only one it offers (ENABLED_LOCALES):
+            // STORE_LOCALE=en is stored as en-NZ, and a language that is not
+            // enabled - pt-BR, the built-in default, included - as the default.
+            var languages = services.GetRequiredService<EnabledLanguages>();
             var locale = configuration["Store:Locale"];
-            if (!string.IsNullOrWhiteSpace(locale))
-                settings.Locale = locale;
+            var requested = string.IsNullOrWhiteSpace(locale) ? settings.Locale : locale.Trim();
+            settings.Locale = languages.Effective(requested);
+
+            if (!string.IsNullOrWhiteSpace(locale) && settings.Locale != requested)
+            {
+                logger.LogWarning(
+                    "Store:Locale {Requested} is seeded as {Locale}, the enabled language it maps to (Localization:EnabledLocales).",
+                    requested,
+                    settings.Locale);
+            }
 
             var country = configuration["Store:CountryCode"];
             if (!string.IsNullOrWhiteSpace(country))
@@ -104,7 +117,10 @@ namespace Storefront.Api.Services
 
             // No built-in default: a shop's logo is its own. The existing pharmacy's
             // artwork ships in the frontend's public directory, so setting this to
-            // /logoFarma.png restores exactly what it had.
+            // /logoFarma.jpg restores exactly what it had. The same artwork is also
+            // still there as .png for shops whose settings already name it, but the
+            // banner is a textured gradient — 378 kB as PNG against 26 kB as JPEG,
+            // for a file nobody can tell apart on screen.
             var logoUrl = configuration["Store:LogoUrl"];
             if (!string.IsNullOrWhiteSpace(logoUrl))
                 settings.LogoUrl = logoUrl;

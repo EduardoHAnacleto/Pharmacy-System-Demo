@@ -17,6 +17,20 @@ import { defineConfig, devices } from '@playwright/test'
  */
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_PATH
 
+/** e2e/stub-backend.mjs: where the app's /api proxy points during these tests. */
+const stubBackendPort = 5199
+
+/**
+ * The app under test, on 127.0.0.1 and nothing else.
+ *
+ * "localhost" was ambiguous: on Windows Vite bound only [::1], and Firefox now
+ * and then resolved localhost to 127.0.0.1 and was refused - a test failing at
+ * page.goto with NS_ERROR_CONNECTION_REFUSED, a different one each run. Both
+ * the server and the browser are told the same address instead.
+ */
+const appPort = process.env.CI ? 4173 : 5173
+const appUrl = `http://127.0.0.1:${appPort}`
+
 export default defineConfig({
   testDir: './e2e',
 
@@ -35,10 +49,14 @@ export default defineConfig({
     actionTimeout: 0,
 
     /* Dev server locally for a fast loop; the built bundle on CI, which is what ships. */
-    baseURL: process.env.CI ? 'http://localhost:4173' : 'http://localhost:5173',
+    baseURL: appUrl,
 
     trace: 'on-first-retry',
-    headless: !!process.env.CI,
+
+    // No windows, here or on CI: five browsers opening and closing over the
+    // desktop for every run is noise. `npx playwright test --headed` (or
+    // `--ui`) shows them when watching is the point.
+    headless: true,
   },
 
   projects: [
@@ -57,11 +75,36 @@ export default defineConfig({
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
     },
+
+    // Phones: a shopper is most likely on one, and so is a shopkeeper editing
+    // an offer from behind the counter. Real device viewports, touch and
+    // user agents - the narrow layout is where overflow and hidden controls are.
+    {
+      name: 'mobile-chrome',
+      use: {
+        ...devices['Pixel 7'],
+        ...(chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {}),
+      },
+    },
+    {
+      name: 'mobile-safari',
+      use: { ...devices['iPhone 14'] },
+    },
   ],
 
-  webServer: {
-    command: process.env.CI ? 'npm run preview' : 'npm run dev',
-    port: process.env.CI ? 4173 : 5173,
-    reuseExistingServer: !process.env.CI,
-  },
+  webServer: [
+    // What the app's /api proxy reaches during these tests: see the file.
+    {
+      command: 'node e2e/stub-backend.mjs',
+      port: stubBackendPort,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      command: `${process.env.CI ? 'npm run preview' : 'npm run dev'} -- --host 127.0.0.1 --port ${appPort} --strictPort`,
+      url: appUrl,
+      reuseExistingServer: !process.env.CI,
+      // The tests see the app as a customer would: no Vue DevTools overlay.
+      env: { VITE_DEV_API_TARGET: `http://127.0.0.1:${stubBackendPort}`, VUE_DEVTOOLS: 'off' },
+    },
+  ],
 })

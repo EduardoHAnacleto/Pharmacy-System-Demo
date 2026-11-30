@@ -1,5 +1,8 @@
 import { defineStore } from 'pinia'
+import i18n, { setEnabledLocales, setLocale } from '@/i18n'
 import { getStoreSettings, updateStoreSettings } from '@/services/storeSettingsService'
+import { brandVariables } from '@/utils/brandPalette'
+import { retryDelay } from '@/utils/retryDelays'
 import {
   DEFAULT_SETTINGS,
   type OpeningRange,
@@ -21,6 +24,10 @@ export const useSettingsStore = defineStore('settings', {
     loaded: false,
     loading: false,
     error: null as string | null,
+
+    /** Automatic retries already spent since the last success. */
+    retryAttempt: 0,
+    retryTimer: null as ReturnType<typeof setTimeout> | null,
   }),
 
   getters: {
@@ -93,19 +100,46 @@ export const useSettingsStore = defineStore('settings', {
 
   actions: {
     /**
-     * Loads the settings and applies the branding.
+     * Loads the settings and applies the branding and the shop's language.
      *
      * Never rejects: a storefront that renders with default colours beats one that
      * fails to mount because a configuration request timed out.
+     *
+     * Safe to call again after a failure — the storefront's retry does — and a
+     * failed attempt keeps whatever the last good one loaded.
+     *
+     * A failure also schedules its own retries (see retryDelays.ts). The grid's
+     * "try again" button only exists while the grid itself has failed, so when
+     * these settings were the only thing that did - a blip between two requests
+     * leaving the same instant - nothing on the page could ever ask again: the
+     * header read "Loja", the hero promised nothing and checkout ran on the
+     * default delivery fee until the visitor reloaded.
      */
     async load() {
+      // One request at a time: the grid's retry and a scheduled one can meet.
+      if (this.loading) return
+
+      // An explicit load supersedes a scheduled one.
+      this.cancelRetry()
       this.loading = true
-      this.error = null
 
       try {
         this.settings = await getStoreSettings()
+
+        // Cleared on success only, never up front. `loaded` is already true
+        // from the first attempt, so clearing the error at the start of a retry
+        // opens a window - loaded, no error, settings still the defaults - in
+        // which HeroBanner reads DEFAULT_SETTINGS as the shop's own and
+        // promises free delivery until the response lands.
+        this.error = null
+        this.retryAttempt = 0
+
+        // Here rather than in main.ts, so a retry that succeeds switches the
+        // language too, not only the first load.
+        this.applyLanguage()
       } catch {
-        this.error = 'Não foi possível carregar as configurações da loja.'
+        this.error = i18n.global.t('errors.loadSettings')
+        this.scheduleRetry()
       } finally {
         this.loaded = true
         this.loading = false
@@ -113,9 +147,37 @@ export const useSettingsStore = defineStore('settings', {
       }
     },
 
+    /** Queues the next automatic retry, unless they are all spent. */
+    scheduleRetry() {
+      const delay = retryDelay(this.retryAttempt)
+      if (delay === null) return
+
+      this.retryAttempt++
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null
+        void this.load()
+      }, delay)
+    },
+
+    cancelRetry() {
+      if (this.retryTimer === null) return
+
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    },
+
     async save(update: StoreSettingsUpdate) {
       this.settings = await updateStoreSettings(update)
       this.applyBranding()
+      // A shopkeeper who changes the language sees it change on save, not on
+      // the next visit.
+      this.applyLanguage()
+    },
+
+    /** The deployment's languages first, so the shop's own resolves among them. */
+    applyLanguage() {
+      setEnabledLocales(this.settings.enabledLocales)
+      setLocale(this.settings.locale)
     },
 
     /**
@@ -123,15 +185,29 @@ export const useSettingsStore = defineStore('settings', {
      *
      * Set on the root element so plain CSS picks them up, which keeps theming out
      * of the component tree entirely — no component needs to know a colour is
-     * configurable.
+     * configurable. Each colour comes with the variants that keep text in it and
+     * on it readable however pale it is (utils/brandPalette.ts). A value that is
+     * not a colour changes nothing: the last good one, or the default, stays.
      */
     applyBranding() {
       if (typeof document === 'undefined') return
 
       const root = document.documentElement
+      const colours = {
+        primary: this.settings.primaryColor,
+        secondary: this.settings.secondaryColor,
+      }
 
-      root.style.setProperty('--brand-primary', this.settings.primaryColor)
-      root.style.setProperty('--brand-secondary', this.settings.secondaryColor)
+      for (const [name, value] of Object.entries(colours)) {
+        for (const [property, shade] of Object.entries(brandVariables(name, value) ?? {})) {
+          root.style.setProperty(property, shade)
+        }
+      }
+
+      // The shop's own name only: after a failed load these are the defaults,
+      // and the title index.html was built with - in the build's language -
+      // says more than an empty one.
+      if (this.error !== null) return
 
       document.title = this.settings.tagline
         ? `${this.settings.storeName} — ${this.settings.tagline}`

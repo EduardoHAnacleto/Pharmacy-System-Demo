@@ -1,7 +1,12 @@
 # =========================
 # BUILD
 # =========================
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+# The SDK stages run on the BUILD machine's architecture and the runtime stages
+# on the TARGET's. So `docker buildx build --platform linux/arm64` on an x64
+# laptop compiles natively and only the output is arm64 - for a Graviton (t4g)
+# instance, which costs less than the x64 equivalent - instead of running the
+# whole SDK under emulation. The API's publish output is portable IL either way.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /app
 
 COPY *.csproj ./
@@ -19,8 +24,11 @@ RUN dotnet publish Storefront.Api.csproj -c Release -o out
 # short-lived container keeps DDL out of the API's startup path: several API
 # replicas would otherwise race to migrate the same database, and the running
 # API needs no schema-altering privileges at all.
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS migrations-build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:9.0 AS migrations-build
 WORKDIR /app
+
+# Set by BuildKit to the platform being built for: amd64 or arm64.
+ARG TARGETARCH
 
 ENV PATH="$PATH:/root/.dotnet/tools"
 RUN dotnet tool install --global dotnet-ef --version 9.*
@@ -33,11 +41,16 @@ COPY . ./
 # --project, --output and the explicit csproj above all matter: a solution file
 # sits next to the project, and once it contains more than one project every
 # solution-scoped command becomes ambiguous or publishes the wrong thing.
-RUN dotnet ef migrations bundle \
-    --project Storefront.Api.csproj \
-    --self-contained -r linux-x64 \
-    --configuration Release \
-    -o /app/efbundle
+#
+# The bundle is a native executable, so its runtime has to match the target. It
+# was pinned to linux-x64, which on an arm64 host fails before the first
+# migration with "exec format error".
+RUN RID="linux-$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64)" \
+    && dotnet ef migrations bundle \
+        --project Storefront.Api.csproj \
+        --self-contained -r "$RID" \
+        --configuration Release \
+        -o /app/efbundle
 
 # =========================
 # MIGRATOR RUNTIME
@@ -65,7 +78,10 @@ RUN apt-get update \
 # docker-compose.yml so uploads survive container rebuilds.
 RUN mkdir -p wwwroot/images/promotions
 
-ENV ASPNETCORE_URLS=http://+:80
+# HTTP_PORTS, not URLS: the base image already sets ASPNETCORE_HTTP_PORTS=8080,
+# and overriding it through ASPNETCORE_URLS made every start log a warning
+# that the two disagreed.
+ENV ASPNETCORE_HTTP_PORTS=80
 EXPOSE 80
 
 COPY --from=build /app/out .

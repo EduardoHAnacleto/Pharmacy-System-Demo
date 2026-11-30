@@ -76,7 +76,7 @@ namespace Storefront.Api.Services
             ItemPromotion promotion,
             CancellationToken ct)
         {
-            var bytes = storage.Exists(promotion.ImagePath)
+            var bytes = await storage.ExistsAsync(promotion.ImagePath, ct)
                 ? await ReadAsync(storage, promotion.ImagePath, ct)
                 : null;
 

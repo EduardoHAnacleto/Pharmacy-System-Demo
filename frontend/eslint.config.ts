@@ -16,7 +16,8 @@ export default defineConfigWithVueTs(
     files: ['**/*.{vue,ts,mts,tsx}'],
   },
 
-  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**']),
+  // .wrangler holds the Pages emulator's generated bundles (cloud-local-up.ps1).
+  globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/.wrangler/**']),
 
   ...pluginVue.configs['flat/essential'],
   vueTsConfigs.recommended,
@@ -24,6 +25,13 @@ export default defineConfigWithVueTs(
   {
     ...pluginPlaywright.configs['flat/recommended'],
     files: ['e2e/**/*.{test,spec}.{js,ts,jsx,tsx}'],
+    rules: {
+      ...pluginPlaywright.configs['flat/recommended'].rules,
+      // The layout tests assert through this helper, which names what overflowed.
+      'playwright/expect-expect': ['warn', { assertFunctionNames: ['expectToFitTheScreen'] }],
+      // A test that only means something at phone width skips itself elsewhere.
+      'playwright/no-skipped-test': ['warn', { allowConditional: true }],
+    },
   },
 
   {

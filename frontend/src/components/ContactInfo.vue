@@ -112,9 +112,16 @@ const store = computed(() => settings.settings)
 const holidays = ref<Holiday[]>([])
 const now = ref(new Date())
 
-let ticker: ReturnType<typeof setInterval> | null = null
+let ticker: ReturnType<typeof setInterval> | undefined
 
 onMounted(async () => {
+  // Started before the holiday request, not after it: a visitor who leaves while
+  // it is in flight would otherwise unmount first, find nothing to clear, and
+  // leave the dead page ticking every minute.
+  ticker = setInterval(() => {
+    now.value = new Date()
+  }, 60000)
+
   // Country comes from settings, so a shop outside Brazil gets its own calendar
   // instead of the /BR that used to be hardcoded into the URL.
   try {
@@ -124,15 +131,9 @@ onMounted(async () => {
     // outage must not blank the contact page.
     holidays.value = []
   }
-
-  ticker = setInterval(() => {
-    now.value = new Date()
-  }, 60000)
 })
 
-onBeforeUnmount(() => {
-  if (ticker) clearInterval(ticker)
-})
+onBeforeUnmount(() => clearInterval(ticker))
 
 // ===== CONTACT LINKS =====
 

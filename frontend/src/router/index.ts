@@ -26,9 +26,12 @@ const router = createRouter({
       component: () => import('@/views/CheckoutView.vue'),
     },
     {
-      path: '/privacy',
-      name: 'privacy',
-      component: () => import('@/views/PrivacyView.vue'),
+      // About the shop, and its privacy statement. /privacy was this page's
+      // address before it said who the shop is; links to it still arrive here.
+      path: '/about',
+      alias: '/privacy',
+      name: 'about',
+      component: () => import('@/views/AboutView.vue'),
     },
     {
       path: '/login',

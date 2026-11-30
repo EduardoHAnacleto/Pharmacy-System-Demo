@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  English for every message the API sends to a person.
+
+  Keyed by the Portuguese sentence exactly as it is written in the code (see
+  SharedResource.cs): Portuguese needs no file of its own. "en", not "en-NZ", so
+  any English locale finds it - .NET looks up en-NZ, then en.
+
+  LocalizationTests fails when a sentence in the code has no entry here, so an
+  edit to the Portuguese cannot quietly drop its translation.
+-->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <!-- Requests -->
+  <data name="Tipo de evento inválido." xml:space="preserve">
+    <value>Invalid event type.</value>
+  </data>
+  <data name="Usuário ou senha incorretos." xml:space="preserve">
+    <value>Incorrect username or password.</value>
+  </data>
+  <data name="Sessão expirada." xml:space="preserve">
+    <value>Session expired.</value>
+  </data>
+  <data name="Dataset inválido." xml:space="preserve">
+    <value>Invalid dataset.</value>
+  </data>
+  <data name="Status inválido." xml:space="preserve">
+    <value>Invalid status.</value>
+  </data>
+
+  <!-- Offers -->
+  <data name="Promoção arquivada não pode ser editada. Reative-a primeiro." xml:space="preserve">
+    <value>An archived offer cannot be edited. Reactivate it first.</value>
+  </data>
+  <data name="Formato de imagem inválido. Envie JPEG, PNG ou WebP." xml:space="preserve">
+    <value>Invalid image format. Upload a JPEG, PNG or WebP.</value>
+  </data>
+  <data name="Imagem é obrigatória." xml:space="preserve">
+    <value>An image is required.</value>
+  </data>
+  <data name="Categoria inválida." xml:space="preserve">
+    <value>Invalid category.</value>
+  </data>
+  <data name="Promoção já está arquivada." xml:space="preserve">
+    <value>The offer is already archived.</value>
+  </data>
+  <data name="Preço promocional deve ser menor que o preço original." xml:space="preserve">
+    <value>The offer price must be lower than the original price.</value>
+  </data>
+  <data name="Data inicial deve ser menor ou igual à data final." xml:space="preserve">
+    <value>The start date must be on or before the end date.</value>
+  </data>
+
+  <!-- Categories -->
+  <data name="Já existe uma categoria chamada &quot;{0}&quot;." xml:space="preserve">
+    <value>There is already a category called "{0}".</value>
+  </data>
+  <data name="A categoria &quot;{0}&quot; está em uso por {1} promoção(ões). Mova-as para outra categoria antes de excluir." xml:space="preserve">
+    <value>The category "{0}" is used by {1} offer(s). Move them to another category before deleting it.</value>
+  </data>
+
+  <!-- Orders -->
+  <data name="Tipo de entrega inválido." xml:space="preserve">
+    <value>Invalid fulfilment type.</value>
+  </data>
+  <data name="Pedido sem itens ou com itens em excesso." xml:space="preserve">
+    <value>The order has no items, or too many.</value>
+  </data>
+  <data name="Pedido referencia promoção inexistente." xml:space="preserve">
+    <value>The order refers to an offer that does not exist.</value>
+  </data>
+
+  <!-- Operational alerts -->
+  <data name="&quot;{0}&quot; termina em {1}." xml:space="preserve">
+    <value>"{0}" ends on {1}.</value>
+  </data>
+  <data name="&quot;{0}&quot; já passou da data final e continua marcada como ativa." xml:space="preserve">
+    <value>"{0}" is past its end date and still marked as active.</value>
+  </data>
+  <data name="&quot;{0}&quot; tem preço promocional maior ou igual ao original." xml:space="preserve">
+    <value>"{0}" has an offer price at or above the original.</value>
+  </data>
+  <data name="{0} promoção(ões) sem arquivo de imagem no disco." xml:space="preserve">
+    <value>{0} offer(s) with no image file in storage.</value>
+  </data>
+
+  <!-- Shop settings -->
+  <data name="Idioma não habilitado: {0}. Use um destes: {1}." xml:space="preserve">
+    <value>Language not enabled: {0}. Use one of: {1}.</value>
+  </data>
+  <data name="Fuso horário desconhecido: {0}." xml:space="preserve">
+    <value>Unknown time zone: {0}.</value>
+  </data>
+  <data name="Habilite ao menos entrega ou retirada." xml:space="preserve">
+    <value>Enable delivery, pick-up or both.</value>
+  </data>
+  <data name="Dia da semana inválido: {0}. Use 1 (segunda) a 7 (domingo)." xml:space="preserve">
+    <value>Invalid weekday: {0}. Use 1 (Monday) to 7 (Sunday).</value>
+  </data>
+  <data name="O horário de fechamento deve ser depois da abertura ({0}–{1})." xml:space="preserve">
+    <value>The closing time must be after the opening time ({0}–{1}).</value>
+  </data>
+  <data name="Horário deve estar no formato HH:mm." xml:space="preserve">
+    <value>Times must be in HH:mm format.</value>
+  </data>
+  <data name="O nome da loja é obrigatório." xml:space="preserve">
+    <value>The shop name is required.</value>
+  </data>
+  <data name="A cor deve ser um hexadecimal como #0d6efd." xml:space="preserve">
+    <value>The colour must be a hex value such as #0d6efd.</value>
+  </data>
+  <data name="A cor deve ser um hexadecimal como #198754." xml:space="preserve">
+    <value>The colour must be a hex value such as #198754.</value>
+  </data>
+  <data name="O país é obrigatório." xml:space="preserve">
+    <value>The country is required.</value>
+  </data>
+  <data name="Use o código de duas letras do país, como BR ou NZ." xml:space="preserve">
+    <value>Use the two-letter country code, such as BR or NZ.</value>
+  </data>
+  <data name="O fuso horário é obrigatório." xml:space="preserve">
+    <value>The time zone is required.</value>
+  </data>
+  <data name="O WhatsApp deve conter apenas dígitos, com DDI e DDD." xml:space="preserve">
+    <value>The WhatsApp number must be digits only, with the country and area codes.</value>
+  </data>
+  <data name="E-mail inválido." xml:space="preserve">
+    <value>Invalid email address.</value>
+  </data>
+  <data name="Informe uma URL completa." xml:space="preserve">
+    <value>Enter a full URL.</value>
+  </data>
+  <data name="Use um caminho que comece com / ou um endereço http(s) completo." xml:space="preserve">
+    <value>Use a path starting with / or a full http(s) address.</value>
+  </data>
+  <data name="A moeda é obrigatória." xml:space="preserve">
+    <value>The currency is required.</value>
+  </data>
+  <data name="Use o código de três letras da moeda, como BRL ou NZD." xml:space="preserve">
+    <value>Use the three-letter currency code, such as BRL or NZD.</value>
+  </data>
+  <data name="O idioma é obrigatório." xml:space="preserve">
+    <value>The language is required.</value>
+  </data>
+  <data name="A taxa de entrega não pode ser negativa." xml:space="preserve">
+    <value>The delivery fee cannot be negative.</value>
+  </data>
+  <data name="O mínimo para entrega não pode ser negativo." xml:space="preserve">
+    <value>The delivery minimum cannot be negative.</value>
+  </data>
+  <data name="O nome da categoria é obrigatório." xml:space="preserve">
+    <value>The category name is required.</value>
+  </data>
+  <data name="O nome da categoria deve ter no máximo 30 caracteres." xml:space="preserve">
+    <value>The category name can have at most 30 characters.</value>
+  </data>
+
+  <!-- Uploads -->
+  <data name="O formulário enviado não pôde ser lido." xml:space="preserve">
+    <value>The form sent could not be read.</value>
+  </data>
+  <data name="A imagem tem {0} MB; o limite é {1} MB." xml:space="preserve">
+    <value>The image is {0} MB; the limit is {1} MB.</value>
+  </data>
+  <data name="O envio passa do limite de {0} MB por imagem." xml:space="preserve">
+    <value>The upload is over the {0} MB limit per image.</value>
+  </data>
+
+  <!-- Validation, for attributes written without a message (DefaultValidationMessages) -->
+  <data name="Campo obrigatório." xml:space="preserve">
+    <value>Required field.</value>
+  </data>
+  <data name="Use no máximo {1} caracteres." xml:space="preserve">
+    <value>Use at most {1} characters.</value>
+  </data>
+  <data name="Informe ao menos {1} item(ns)." xml:space="preserve">
+    <value>Enter at least {1} item(s).</value>
+  </data>
+  <data name="Informe um valor entre {1} e {2}." xml:space="preserve">
+    <value>Enter a value between {1} and {2}.</value>
+  </data>
+  <data name="Valor inválido." xml:space="preserve">
+    <value>Invalid value.</value>
+  </data>
+
+  <!-- Model binding and malformed bodies (LocalizedModelBinding, TextPlainJson) -->
+  <data name="O corpo da requisição é obrigatório." xml:space="preserve">
+    <value>A request body is required.</value>
+  </data>
+  <data name="O valor '{0}' é inválido." xml:space="preserve">
+    <value>The value '{0}' is not valid.</value>
+  </data>
+  <data name="Informe um número." xml:space="preserve">
+    <value>Enter a number.</value>
+  </data>
+  <data name="O corpo da requisição não é um JSON válido." xml:space="preserve">
+    <value>The request body is not valid JSON.</value>
+  </data>
+
+  <!-- Unhandled errors (GlobalExceptionHandler) -->
+  <data name="Erro interno" xml:space="preserve">
+    <value>Internal error</value>
+  </data>
+  <data name="Ocorreu um erro inesperado. Tente novamente." xml:space="preserve">
+    <value>Something unexpected went wrong. Please try again.</value>
+  </data>
+</root>

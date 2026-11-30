@@ -1,0 +1,177 @@
+/*
+ * BOOTSTRAP, RE-COLOURED: THE SHOP'S COLOURS AND NIGHT MODE
+ *
+ * Imported after Bootstrap (main.ts), and that order is the point of this file.
+ * These rules used to sit in main.css, which loads before Bootstrap: wherever
+ * Bootstrap had a rule of the same weight - .text-primary, .bg-primary,
+ * .btn-outline-primary, links - Bootstrap's came later and won, and a shop's
+ * colours never reached those parts of the page. Only the fills of
+ * .btn-primary and .btn-success got through, by !important, which also froze
+ * them: no darker shade on hover or when pressed.
+ *
+ * Here, Bootstrap's own variables are set instead of its properties, so every
+ * state of a button (hover, pressed, disabled, focus ring) follows the shop.
+ */
+
+/*
+ * THE SHOP'S COLOURS
+ *
+ * The settings store writes them on <html> as each colour plus its variants
+ * (src/utils/brandPalette.ts): a shade for hover and one for pressed, black or
+ * white for text on the colour, and the colour as text that reads on the page
+ * by day and on the dark navbar by night - pale colours are darkened by day
+ * and lightened by night only as far as reading takes.
+ *
+ * The values below are the pre-load fallback: Bootstrap's own blue and green,
+ * whose variants are exactly Bootstrap's. A unit test checks they match what
+ * brandPalette.ts computes for them.
+ */
+:root {
+  --brand-primary: #0d6efd;
+  --brand-primary-rgb: 13, 110, 253;
+  --brand-primary-on: #ffffff;
+  --brand-primary-hover: #0b5ed7;
+  --brand-primary-active: #0a58ca;
+  --brand-primary-text-day: #0d6efd;
+  --brand-primary-text-day-rgb: 13, 110, 253;
+  --brand-primary-text-day-hover: #0a58ca;
+  --brand-primary-text-day-hover-rgb: 10, 88, 202;
+  --brand-primary-text-night: #6ea8fe;
+  --brand-primary-text-night-rgb: 110, 168, 254;
+  --brand-primary-text-night-hover: #8bb9fe;
+  --brand-primary-text-night-hover-rgb: 139, 185, 254;
+
+  --brand-secondary: #198754;
+  --brand-secondary-rgb: 25, 135, 84;
+  --brand-secondary-on: #ffffff;
+  --brand-secondary-hover: #157347;
+  --brand-secondary-active: #146c43;
+}
+
+/*
+ * Which text variant is in force. Links are Bootstrap's, driven by its own
+ * variables, so a link's hover and Bootstrap's link helpers keep working.
+ */
+:root {
+  --brand-primary-text: var(--brand-primary-text-day);
+  --bs-link-color: var(--brand-primary-text-day);
+  --bs-link-color-rgb: var(--brand-primary-text-day-rgb);
+  --bs-link-hover-color: var(--brand-primary-text-day-hover);
+  --bs-link-hover-color-rgb: var(--brand-primary-text-day-hover-rgb);
+}
+
+:root[data-bs-theme='dark'] {
+  --brand-primary-text: var(--brand-primary-text-night);
+  --bs-link-color: var(--brand-primary-text-night);
+  --bs-link-color-rgb: var(--brand-primary-text-night-rgb);
+  --bs-link-hover-color: var(--brand-primary-text-night-hover);
+  --bs-link-hover-color-rgb: var(--brand-primary-text-night-hover-rgb);
+}
+
+.btn-primary {
+  --bs-btn-color: var(--brand-primary-on);
+  --bs-btn-bg: var(--brand-primary);
+  --bs-btn-border-color: var(--brand-primary);
+  --bs-btn-hover-color: var(--brand-primary-on);
+  --bs-btn-hover-bg: var(--brand-primary-hover);
+  --bs-btn-hover-border-color: var(--brand-primary-active);
+  --bs-btn-focus-shadow-rgb: var(--brand-primary-rgb);
+  --bs-btn-active-color: var(--brand-primary-on);
+  --bs-btn-active-bg: var(--brand-primary-active);
+  --bs-btn-active-border-color: var(--brand-primary-active);
+  --bs-btn-disabled-color: var(--brand-primary-on);
+  --bs-btn-disabled-bg: var(--brand-primary);
+  --bs-btn-disabled-border-color: var(--brand-primary);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--brand-primary-text);
+  --bs-btn-border-color: var(--brand-primary-text);
+  --bs-btn-hover-color: var(--brand-primary-on);
+  --bs-btn-hover-bg: var(--brand-primary);
+  --bs-btn-hover-border-color: var(--brand-primary);
+  --bs-btn-focus-shadow-rgb: var(--brand-primary-rgb);
+  --bs-btn-active-color: var(--brand-primary-on);
+  --bs-btn-active-bg: var(--brand-primary-active);
+  --bs-btn-active-border-color: var(--brand-primary-active);
+  --bs-btn-disabled-color: var(--brand-primary-text);
+  --bs-btn-disabled-border-color: var(--brand-primary-text);
+}
+
+/* The secondary colour is the colour of the main action: Continuar, Enviar pedido, Salvar. */
+.btn-success {
+  --bs-btn-color: var(--brand-secondary-on);
+  --bs-btn-bg: var(--brand-secondary);
+  --bs-btn-border-color: var(--brand-secondary);
+  --bs-btn-hover-color: var(--brand-secondary-on);
+  --bs-btn-hover-bg: var(--brand-secondary-hover);
+  --bs-btn-hover-border-color: var(--brand-secondary-active);
+  --bs-btn-focus-shadow-rgb: var(--brand-secondary-rgb);
+  --bs-btn-active-color: var(--brand-secondary-on);
+  --bs-btn-active-bg: var(--brand-secondary-active);
+  --bs-btn-active-border-color: var(--brand-secondary-active);
+  --bs-btn-disabled-color: var(--brand-secondary-on);
+  --bs-btn-disabled-bg: var(--brand-secondary);
+  --bs-btn-disabled-border-color: var(--brand-secondary);
+}
+
+.text-primary {
+  color: var(--brand-primary-text) !important;
+}
+
+.bg-primary {
+  background-color: var(--brand-primary) !important;
+}
+
+/*
+ * .text-success and .bg-success are deliberately NOT the shop's colour, though
+ * main.css once meant them to be. Every use is a status: "Aberto agora" beside
+ * a red "Fechado agora", the admin's "Ativa", a rate that went well, the
+ * WhatsApp icon. A shop whose secondary colour is red would have shown "open"
+ * and "closed" in the same colour. They keep Bootstrap's green, which is
+ * also what they have always shown.
+ */
+
+/*
+ * NIGHT MODE, WHERE BOOTSTRAP STAYS IN DAY COLOURS
+ *
+ * Bootstrap 5.3 re-colours its surfaces, text, links, forms and tables from
+ * data-bs-theme="dark" on <html> (src/stores/theme.ts), but not the outline
+ * buttons or the text colour utilities: on the dark surface secondary,
+ * danger and an error message in .text-danger fell to about 3.3:1, and the
+ * dark outline button ("Adicionar" on every card) disappeared. Each takes
+ * Bootstrap's own night tint; the dark one turns light, which is what "dark"
+ * means against a dark page. Hover fills keep their day colours. The shop's
+ * colours need nothing here: their night variants are switched above.
+ * .text-warning is left as it is - its yellow is above 9:1 on the dark page.
+ */
+[data-bs-theme='dark'] .btn-outline-secondary {
+  --bs-btn-color: var(--bs-secondary-text-emphasis);
+  --bs-btn-border-color: var(--bs-secondary-text-emphasis);
+}
+
+[data-bs-theme='dark'] .btn-outline-danger {
+  --bs-btn-color: var(--bs-danger-text-emphasis);
+  --bs-btn-border-color: var(--bs-danger-text-emphasis);
+}
+
+[data-bs-theme='dark'] .btn-outline-dark {
+  --bs-btn-color: var(--bs-emphasis-color);
+  --bs-btn-border-color: var(--bs-emphasis-color);
+  --bs-btn-hover-color: #000;
+  --bs-btn-hover-bg: var(--bs-emphasis-color);
+  --bs-btn-hover-border-color: var(--bs-emphasis-color);
+  --bs-btn-active-color: #000;
+  --bs-btn-active-bg: var(--bs-emphasis-color);
+  --bs-btn-active-border-color: var(--bs-emphasis-color);
+  --bs-btn-disabled-color: var(--bs-emphasis-color);
+  --bs-btn-disabled-border-color: var(--bs-emphasis-color);
+}
+
+[data-bs-theme='dark'] .text-success {
+  color: var(--bs-success-text-emphasis) !important;
+}
+
+[data-bs-theme='dark'] .text-danger {
+  color: var(--bs-danger-text-emphasis) !important;
+}

@@ -1,5 +1,11 @@
 # 🚀 Production Deployment Guide
 
+> **This is the single-server (all-in-one) deployment.** The recommended
+> production setup - storefront on Cloudflare Pages, images on R2, only the API
+> and MySQL on an EC2 host behind a Cloudflare Tunnel - is described in
+> [`deploy/README.md`](deploy/README.md) and
+> [ADR 0009](docs/adr/0009-cloudflare-na-frente-ec2-so-com-api-e-banco.md).
+
 Pharmacy System -- Full Stack (Vue + .NET + MySQL + Docker)
 
 ------------------------------------------------------------------------
@@ -101,12 +107,11 @@ purpose, so no placeholder credential can reach a server by accident:
 cp .env.example .env
 ```
 
-Seven variables have no default and must be filled:
+Six variables have no default and must be filled:
 
     MYSQL_ROOT_PASSWORD=StrongRootPassword
     MYSQL_USER=storefront
     MYSQL_PASSWORD=StrongUserPassword
-    REDIS_PASSWORD=StrongRedisPassword
     JWT_SIGNING_KEY=<32+ characters, openssl rand -base64 48>
     ADMIN_SEED_USERNAME=admin
     ADMIN_SEED_PASSWORD=StrongAdminPassword
@@ -155,7 +160,6 @@ You should see:
 -   storefront_frontend
 -   storefront_api
 -   storefront_db
--   storefront_redis
 
 ------------------------------------------------------------------------
 

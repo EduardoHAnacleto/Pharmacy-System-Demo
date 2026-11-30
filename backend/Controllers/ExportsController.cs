@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 using Storefront.Api.Models;
 using Storefront.Api.Services;
 
@@ -14,8 +15,13 @@ namespace Storefront.Api.Controllers
     public class ExportsController : ControllerBase
     {
         private readonly IExportService _exports;
+        private readonly IStringLocalizer<SharedResource> _localizer;
 
-        public ExportsController(IExportService exports) => _exports = exports;
+        public ExportsController(IExportService exports, IStringLocalizer<SharedResource> localizer)
+        {
+            _exports = exports;
+            _localizer = localizer;
+        }
 
         [HttpGet]
         public IActionResult ListDatasets() => Ok(_exports.Datasets);
@@ -28,7 +34,7 @@ namespace Storefront.Api.Controllers
             [FromQuery] DateOnly? to = null)
         {
             if (!_exports.IsKnown(dataset))
-                return BadRequest("Dataset inválido.");
+                return BadRequest(_localizer["Dataset inválido."].Value);
 
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var start = from ?? today.AddDays(-90);

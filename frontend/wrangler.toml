@@ -1,0 +1,14 @@
+# Cloudflare Pages project for the storefront SPA.
+#
+# Used by `wrangler pages dev` in the local cloud simulation
+# (scripts/cloud-local-up.ps1) and by `wrangler pages deploy` when deploying by
+# hand. Build first, with the API's public origin and the deployment's
+# languages (ENABLED_LOCALES on the API; empty for all) baked in:
+#
+#   VITE_API_BASE_URL=https://api.example.com VITE_ENABLED_LOCALES=pt-BR npm run build
+#
+# No 404.html is emitted on purpose: without one, Pages serves index.html for
+# unknown paths, which is the SPA fallback that nginx's try_files gave before.
+name = "storefront"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-11-01"

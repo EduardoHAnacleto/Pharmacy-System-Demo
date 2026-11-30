@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <!--
+    Stands in for the shop's own picture until there is one (HeroBanner.vue).
+    White at low opacity rather than a colour, so it takes on whatever colour the
+    shop painted the hero in. No words: nothing in it needs translating.
+  -->
+  <rect width="400" height="300" fill="#fff" fill-opacity=".1"/>
+  <rect x="8" y="8" width="384" height="284" rx="16" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-dasharray="12 9"/>
+  <rect x="125" y="85" width="150" height="120" rx="14" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="234" cy="122" r="14" fill="#fff" fill-opacity=".85"/>
+  <path d="M137 195 L180 142 L208 174 L229 151 L263 195 Z" fill="#fff" fill-opacity=".85"/>
+</svg>

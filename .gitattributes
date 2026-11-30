@@ -1,0 +1,11 @@
+# Files that run on Linux keep LF in every checkout, Windows included.
+#
+# With core.autocrlf=true a Windows checkout writes CRLF, and a shell script
+# with CRLF fails on the server with "$'\r': command not found" - or worse,
+# runs with a stray \r glued to its last argument. The repository already
+# stores LF; this keeps it LF on disk too, so a script copied or mounted from
+# a Windows working copy behaves like the one the server fetches with git.
+*.sh                          text eol=lf
+deploy/lightsail/bin/*        text eol=lf
+deploy/lightsail/host/*       text eol=lf
+deploy/lightsail/mysql/*      text eol=lf

@@ -2,7 +2,7 @@
 #
 # The compose project name prefixes every volume: db_data is really
 # pharmacy-system_db_data on disk. Changing it here would leave a running
-# deployment's database, Redis appendonly file and uploaded images orphaned
+# deployment's database and uploaded images orphaned
 # behind their old prefix, and bring the stack up empty — a data loss dressed as
 # a rename. Anyone who wants it neutral must migrate the volumes first; the
 # procedure is in docs/OPERACOES.md.
@@ -25,7 +25,9 @@ services:
   # DATABASE
   # ==========================
   db:
-    image: mysql:8.0
+    # 8.4, the LTS line, as in production (deploy/lightsail/mysql/Dockerfile says
+    # why). An existing 8.0 volume is upgraded in place on the first start.
+    image: mysql:8.4
     container_name: storefront_db
     restart: unless-stopped
     environment:
@@ -41,6 +43,15 @@ services:
     # an empty volume, which made schema changes impossible after first boot.
     volumes:
       - db_data:/var/lib/mysql
+    # 127.0.0.1, never localhost: to a MySQL client `localhost` means the unix
+    # socket, and on an empty volume the entrypoint runs a temporary server that
+    # listens on that socket with TCP switched off - the log says `port: 0`. A
+    # socket ping answers there, so the container reports healthy several
+    # seconds before 3306 exists, compose releases the migrator on
+    # service_healthy, and the migration bundle dies against a refused
+    # connection: "Unable to connect to any of the specified MySQL hosts".
+    # Forcing TCP makes the check fail until the real server is listening, which
+    # is the condition the dependents actually need.
     healthcheck:
       test:
         [
@@ -48,7 +59,7 @@ services:
           "mysqladmin",
           "ping",
           "-h",
-          "localhost",
+          "127.0.0.1",
           "-uroot",
           "-p${MYSQL_ROOT_PASSWORD}",
         ]
@@ -59,30 +70,8 @@ services:
     networks:
       - storefront_network
 
-  # ==========================
-  # REDIS CACHE
-  # ==========================
-  redis:
-    image: redis:7
-    container_name: storefront_redis
-    restart: unless-stopped
-    command:
-      [
-        "redis-server",
-        "--requirepass",
-        "${REDIS_PASSWORD:?set it in .env, see .env.example}",
-        "--appendonly",
-        "yes",
-      ]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - storefront_network
+  # No Redis. The read cache lives in the API's memory since Cloudflare took
+  # over the public reads; see docs/adr/0009.
 
   # ==========================
   # MIGRATOR (runs once, then exits)
@@ -116,8 +105,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
       # Wait for the schema to be current before serving traffic.
       migrator:
         condition: service_completed_successfully
@@ -125,7 +112,6 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__DefaultConnection: >-
         server=db;port=3306;database=${MYSQL_DATABASE};user=${MYSQL_USER};password=${MYSQL_PASSWORD}
-      ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
       Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:?set it in .env, see .env.example}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?set it in .env, see .env.example}
       # Used only while the users table is empty; see DatabaseSeeder. Optional
@@ -154,6 +140,10 @@ services:
       # them. 90 days is the agreed default; reports read analytics_daily, which is
       # never purged.
       Analytics__RawRetentionDays: ${ANALYTICS_RAW_RETENTION_DAYS:-90}
+      # The languages this deployment offers, comma-separated, the first one the
+      # default: the admin picks the shop's language among them, and the API
+      # answers in them. Empty: every language there are translations for.
+      Localization__EnabledLocales: ${ENABLED_LOCALES:-}
       # Traces and metrics are exported only when a collector is configured;
       # instrumentation runs either way.
       OpenTelemetry__OtlpEndpoint: ${OTLP_ENDPOINT:-}
@@ -182,6 +172,10 @@ services:
   frontend:
     build:
       context: ./frontend
+      # The same ENABLED_LOCALES the backend reads, baked into the page so its
+      # first paint is already in the default language (see the Dockerfile).
+      args:
+        VITE_ENABLED_LOCALES: ${ENABLED_LOCALES:-}
     image: ghcr.io/eduardohanacleto/storefront-frontend:latest
     container_name: storefront_frontend
     restart: unless-stopped
@@ -198,7 +192,6 @@ services:
 # ==========================
 volumes:
   db_data:
-  redis_data:
   promotion_images:
 
 # ==========================

@@ -16,6 +16,7 @@ namespace Storefront.Api.DTOs.Store
         public string StoreName { get; set; } = string.Empty;
         public string? Tagline { get; set; }
         public string? LogoUrl { get; set; }
+        public string? HeroImageUrl { get; set; }
         public string PrimaryColor { get; set; } = string.Empty;
         public string SecondaryColor { get; set; } = string.Empty;
 
@@ -44,7 +45,20 @@ namespace Storefront.Api.DTOs.Store
         public string? FacebookUrl { get; set; }
 
         public string Currency { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The shop's language: always one of <see cref="EnabledLocales"/> - a
+        /// stored one that has since been disabled reads as the default.
+        /// </summary>
         public string Locale { get; set; } = string.Empty;
+
+        /// <summary>
+        /// The languages this deployment offers, the first one its default:
+        /// <c>ENABLED_LOCALES</c> in .env. Read-only - it is whoever runs the API
+        /// who chooses them; the admin picks <see cref="Locale"/> among them.
+        /// </summary>
+        public IReadOnlyList<string> EnabledLocales { get; set; } = [];
+
         public bool DeliveryEnabled { get; set; }
         public bool PickupEnabled { get; set; }
         public decimal DeliveryFee { get; set; }
@@ -59,6 +73,15 @@ namespace Storefront.Api.DTOs.Store
         /// <summary>Weekday number (1 = Monday) to its open/close ranges.</summary>
         public IReadOnlyDictionary<string, List<OpeningRangeDto>> OpeningHours { get; set; } =
             new Dictionary<string, List<OpeningRangeDto>>();
+
+        // ===== COMPLIANCE =====
+        // Public, like everything else here: these exist precisely in order to be
+        // printed on the page. CNPJ in Brazil, NZBN in New Zealand — the concept
+        // lives here, the acronym lives in the translations.
+
+        public string? BusinessNumber { get; set; }
+        public string? TechnicalManagerName { get; set; }
+        public string? TechnicalManagerLicense { get; set; }
 
         public string? FooterText { get; set; }
     }
@@ -104,6 +127,20 @@ namespace Storefront.Api.DTOs.Store
 
         [MaxLength(255)]
         public string? LogoUrl { get; set; }
+
+        /// <summary>
+        /// A path on this site (<c>/hero.jpg</c>, from the frontend's public folder)
+        /// or a full http(s) address. A bare <c>hero.jpg</c> is refused: the browser
+        /// resolves it against whichever page is open, so it would show on one
+        /// address and break on the next. So is <c>//host/x.jpg</c>, which is
+        /// another site's address. Spaces around it are allowed: they are trimmed
+        /// on save, like every other field.
+        /// </summary>
+        [MaxLength(255)]
+        [RegularExpression(
+            @"^\s*(/(?!/)|https?://).*$",
+            ErrorMessage = "Use um caminho que comece com / ou um endereço http(s) completo.")]
+        public string? HeroImageUrl { get; set; }
 
         [Required]
         [MaxLength(20)]
@@ -182,6 +219,20 @@ namespace Storefront.Api.DTOs.Store
         public bool CollectPostalCode { get; set; }
 
         public Dictionary<string, List<OpeningRangeDto>> OpeningHours { get; set; } = [];
+
+        // ===== COMPLIANCE =====
+        // Free text rather than a validated CNPJ. The format differs by market —
+        // this same field holds an NZBN for a shop in New Zealand — and a shop
+        // that mistypes its own registration is not a problem this API can catch.
+
+        [MaxLength(40)]
+        public string? BusinessNumber { get; set; }
+
+        [MaxLength(120)]
+        public string? TechnicalManagerName { get; set; }
+
+        [MaxLength(60)]
+        public string? TechnicalManagerLicense { get; set; }
 
         [MaxLength(300)]
         public string? FooterText { get; set; }

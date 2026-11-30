@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, enabledLocales } from '@/i18n'
+
 /** One continuous span the shop is open, as `HH:mm` strings. */
 export interface OpeningRange {
   open: string
@@ -18,6 +20,8 @@ export interface StoreSettings {
   storeName: string
   tagline: string | null
   logoUrl: string | null
+  /** The picture beside the hero's title; null shows the placeholder. */
+  heroImageUrl: string | null
   primaryColor: string
   secondaryColor: string
 
@@ -44,6 +48,15 @@ export interface StoreSettings {
 
   currency: string
   locale: string
+
+  /**
+   * The languages this deployment offers, the first one its default - set by
+   * whoever runs it (ENABLED_LOCALES in the API's .env), not by the shop.
+   * Read-only: the admin picks `locale` among these. `locale` is always one of
+   * them; the API answers with the default when a stored one was disabled.
+   */
+  enabledLocales: string[]
+
   deliveryEnabled: boolean
   pickupEnabled: boolean
   deliveryFee: number
@@ -54,6 +67,19 @@ export interface StoreSettings {
   collectPostalCode: boolean
 
   openingHours: OpeningHours
+
+  /**
+   * Who is legally behind the shop, and who is answerable for what it dispenses.
+   *
+   * Named for the concept rather than the market: businessNumber holds a CNPJ in
+   * Brazil and an NZBN in New Zealand, and the labels that spell those out live
+   * in the translations. All three are optional — a shop that has not filled
+   * them in simply renders no compliance block.
+   */
+  businessNumber: string | null
+  technicalManagerName: string | null
+  technicalManagerLicense: string | null
+
   footerText: string | null
 }
 
@@ -71,12 +97,15 @@ export type StoreSettingsUpdate = StoreSettings
  *
  * A storefront that renders with neutral defaults is worth more than one that
  * shows nothing because a settings request failed, so these values are
- * deliberately generic rather than pharmacy-specific.
+ * deliberately generic rather than pharmacy-specific - and in no language: no
+ * name rather than "Loja", which an English build showed until the shop's own
+ * arrived, and the build's default locale (VITE_ENABLED_LOCALES).
  */
 export const DEFAULT_SETTINGS: StoreSettings = {
-  storeName: 'Loja',
+  storeName: '',
   tagline: null,
   logoUrl: null,
+  heroImageUrl: null,
   primaryColor: '#0d6efd',
   secondaryColor: '#198754',
 
@@ -94,7 +123,8 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   facebookUrl: null,
 
   currency: 'BRL',
-  locale: 'pt-BR',
+  locale: DEFAULT_LOCALE,
+  enabledLocales: [...enabledLocales.value],
   deliveryEnabled: true,
   pickupEnabled: true,
   deliveryFee: 0,
@@ -105,5 +135,10 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   collectPostalCode: true,
 
   openingHours: {},
+
+  businessNumber: null,
+  technicalManagerName: null,
+  technicalManagerLicense: null,
+
   footerText: null,
 }

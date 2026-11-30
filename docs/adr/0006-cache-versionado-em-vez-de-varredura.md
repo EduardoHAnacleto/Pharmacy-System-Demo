@@ -3,6 +3,12 @@
 **Estado:** Aceita
 **Data:** 2026-07-25
 
+> **Atualização (2026-11-27, [ADR 0009](0009-cloudflare-na-frente-ec2-so-com-api-e-banco.md)):**
+> o Redis saiu. Com a Cloudflare absorvendo as leituras públicas e uma única
+> instância da API, o cache vive na memória do processo (`MemoryVersionedCache`),
+> com o mesmo esquema descrito abaixo — contador por escopo, chave versionada,
+> invalidação O(1). O texto a seguir é o registro original.
+
 ## Contexto
 
 A invalidação de cache era `RedisService.InvalidateByPrefixAsync`, que chamava

@@ -66,23 +66,25 @@ namespace Storefront.Api.Services
 
         private async Task RecordStatusTransitionsAsync(AppDbContext context, CancellationToken ct)
         {
-            var now = DateTime.UtcNow;
+            // The window is read on the shop's clock; the history records an instant.
+            var now = await ShopClock.NowAsync(context, ct);
+            var today = now.Date;
+            var changedAt = DateTime.UtcNow;
 
-            // Scheduled -> Active, and Active/Scheduled -> Expired.
+            // Scheduled -> Active, and Active/Scheduled -> Expired. Plus Expired rows
+            // whose end day has not passed: the rule that ended a promotion as its
+            // last day began closed some early, and those reopen for what is left.
             var candidates = await context.ItemPromotions
-                .Where(p => p.Status == PromotionStatus.Scheduled || p.Status == PromotionStatus.Active)
+                .Where(p => p.Status == PromotionStatus.Scheduled
+                            || p.Status == PromotionStatus.Active
+                            || (p.Status == PromotionStatus.Expired && p.DateEnd >= today))
                 .ToListAsync(ct);
 
             var transitions = 0;
 
             foreach (var promotion in candidates)
             {
-                var target = promotion switch
-                {
-                    { DateEnd: var end } when now > end => PromotionStatus.Expired,
-                    { DateStart: var start } when now >= start => PromotionStatus.Active,
-                    _ => PromotionStatus.Scheduled,
-                };
+                var target = PromotionWindow.StatusAt(publish: true, promotion.DateStart, promotion.DateEnd, now);
 
                 if (target == promotion.Status)
                     continue;
@@ -95,7 +97,7 @@ namespace Storefront.Api.Services
                     // Null actor: the clock did this, not a person.
                     ChangedByUserId = null,
                     Reason = "window",
-                    ChangedAt = now,
+                    ChangedAt = changedAt,
                 });
 
                 promotion.Status = target;

@@ -1,9 +1,13 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
 using Storefront.Api.DTOs;
 using Storefront.Api.DTOs.ItemPromotion;
+using Storefront.Api.Infrastructure;
+using Storefront.Api.Mapping;
 using Storefront.Api.Models;
+using Storefront.Api.Options;
 using Storefront.Api.Services;
 
 namespace Storefront.Api.Controllers
@@ -18,20 +22,27 @@ namespace Storefront.Api.Controllers
     {
         private readonly IPromotionService _promotions;
         private readonly IMediaAssetService _media;
+        private readonly string _imageBaseUrl;
+        private readonly IStringLocalizer<SharedResource> _localizer;
 
-        public ItemPromotionController(IPromotionService promotions, IMediaAssetService media)
+        public ItemPromotionController(
+            IPromotionService promotions,
+            IMediaAssetService media,
+            IOptions<StorageOptions> storage,
+            IStringLocalizer<SharedResource> localizer)
         {
             _promotions = promotions;
             _media = media;
+            _imageBaseUrl = storage.Value.PublicBaseUrl;
+            _localizer = localizer;
         }
 
         // ===============================
         // CURRENT USER
         // ===============================
-        private int CurrentUserId =>
-            int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) ? id : 0;
+        private int CurrentUserId => User.UserId();
 
-        private string CurrentUserName => User.Identity?.Name ?? "unknown";
+        private string CurrentUserName => User.UserName();
 
         // ===============================
         // CREATE
@@ -39,6 +50,7 @@ namespace Storefront.Api.Controllers
         [HttpPost]
         [Authorize(Roles = Roles.Admin)]
         [Consumes("multipart/form-data")]
+        [ImageUploadLimit]
         public async Task<IActionResult> Create(
             [FromForm] ItemPromotionCreateRequestDto dto, CancellationToken ct)
         {
@@ -58,6 +70,31 @@ namespace Storefront.Api.Controllers
             int id, [FromBody] ItemPromotionUpdateRequestDto dto, CancellationToken ct)
         {
             var result = await _promotions.UpdateAsync(id, dto, CurrentUserId, ct);
+
+            return result.Succeeded ? Ok(result.Promotion) : Resolve(result);
+        }
+
+        // ===============================
+        // REPLACE IMAGE
+        // ===============================
+
+        /// <summary>
+        /// Replaces the artwork of one promotion and nothing else.
+        /// </summary>
+        /// <remarks>
+        /// Its own resource rather than a field of the update: the fields travel as
+        /// JSON, an image as multipart, and an edit that changes only the price
+        /// should not re-upload a file. Other promotions sharing the old asset
+        /// keep it - see <see cref="IPromotionService.ReplaceImageAsync"/>.
+        /// </remarks>
+        [HttpPut("{id:int}/image")]
+        [Authorize(Roles = Roles.Admin)]
+        [Consumes("multipart/form-data")]
+        [ImageUploadLimit]
+        public async Task<IActionResult> ReplaceImage(
+            int id, [FromForm] PromotionImageRequestDto dto, CancellationToken ct)
+        {
+            var result = await _promotions.ReplaceImageAsync(id, dto.Image, CurrentUserId, CurrentUserName, ct);
 
             return result.Succeeded ? Ok(result.Promotion) : Resolve(result);
         }
@@ -111,6 +148,7 @@ namespace Storefront.Api.Controllers
         // GET BY ID
         // ===============================
         [HttpGet("{id:int}")]
+        [EdgeCacheable]
         public async Task<IActionResult> GetById(int id, CancellationToken ct)
         {
             var promotion = await _promotions.GetByIdAsync(id, ct);
@@ -147,7 +185,7 @@ namespace Storefront.Api.Controllers
             [FromQuery] int pageSize = 12)
         {
             if (status != null && !PromotionStatus.IsValid(status))
-                return BadRequest("Status inválido.");
+                return BadRequest(_localizer["Status inválido."].Value);
 
             return Ok(await _promotions.GetByStatusAsync(status, page, pageSize, ct));
         }
@@ -178,15 +216,7 @@ namespace Storefront.Api.Controllers
 
             return Ok(new PagedResultDto<MediaAssetDto>
             {
-                Items = assets.ConvertAll(a => new MediaAssetDto
-                {
-                    Id = a.Id,
-                    Url = a.FilePath,
-                    MimeType = a.MimeType,
-                    ByteSize = a.ByteSize,
-                    IsMissing = a.IsMissing,
-                    CreatedAt = a.CreatedAt,
-                }),
+                Items = assets.ConvertAll(ToMediaAssetDto),
                 Page = page,
                 PageSize = pageSize,
                 TotalItems = totalItems,
@@ -194,18 +224,61 @@ namespace Storefront.Api.Controllers
             });
         }
 
+        /// <summary>
+        /// Adds an image to the library without attaching it to anything, and
+        /// answers with the URL browsers fetch it from.
+        /// </summary>
+        /// <remarks>
+        /// For artwork that belongs to no promotion: the hero picture, which the
+        /// settings screen then saves as an address like any other field. The
+        /// library sits under item-promotions because it began as their artwork,
+        /// but nothing in it is theirs alone - the same format check, the same
+        /// deduplication, the same bucket, and the same audit that flags a lost
+        /// file.
+        /// <para>
+        /// 200 rather than 201: identical bytes uploaded before answer with the
+        /// asset that already holds them, so nothing new may have been created.
+        /// </para>
+        /// </remarks>
+        [HttpPost("media-assets")]
+        [Authorize(Roles = Roles.Admin)]
+        [Consumes("multipart/form-data")]
+        [ImageUploadLimit]
+        public async Task<IActionResult> UploadMediaAsset(
+            [FromForm] PromotionImageRequestDto dto, CancellationToken ct)
+        {
+            var asset = await _media.StoreAsync(dto.Image, CurrentUserId, ct);
+
+            return asset == null
+                ? BadRequest(_localizer["Formato de imagem inválido. Envie JPEG, PNG ou WebP."].Value)
+                : Ok(ToMediaAssetDto(asset));
+        }
+
+        private MediaAssetDto ToMediaAssetDto(MediaAsset asset) => new()
+        {
+            Id = asset.Id,
+            Url = PublicImageUrl.Build(_imageBaseUrl, asset.FilePath),
+            MimeType = asset.MimeType,
+            ByteSize = asset.ByteSize,
+            IsMissing = asset.IsMissing,
+            CreatedAt = asset.CreatedAt,
+        };
+
         // ===============================
         // STOREFRONT READS
         // ===============================
         [HttpGet("all")]
+        [EdgeCacheable]
         public async Task<IActionResult> GetAll(CancellationToken ct) =>
             Ok(await _promotions.GetAllAsync(ct));
 
         [HttpGet("active/all")]
+        [EdgeCacheable]
         public async Task<IActionResult> GetActive(CancellationToken ct) =>
             Ok(await _promotions.GetActiveAsync(ct));
 
         [HttpGet("created-after")]
+        [EdgeCacheable]
         public async Task<IActionResult> GetAllCreatedAfter(
             [FromQuery] DateTime? minCreatedAt, CancellationToken ct) =>
             Ok(await _promotions.GetCreatedAfterAsync(minCreatedAt, ct));
@@ -218,6 +291,7 @@ namespace Storefront.Api.Controllers
         /// unfiltered request behaves exactly as before.
         /// </remarks>
         [HttpGet("active")]
+        [EdgeCacheable]
         public async Task<IActionResult> GetActivePaged(
             CancellationToken ct,
             [FromQuery] int page = 1,
@@ -227,6 +301,7 @@ namespace Storefront.Api.Controllers
             Ok(await _promotions.GetActivePagedAsync(page, pageSize, timeZone, filter, ct));
 
         [HttpGet("categories/all")]
+        [EdgeCacheable]
         public async Task<IActionResult> GetAllCategories(CancellationToken ct) =>
             Ok(await _promotions.GetCategoriesAsync(ct));
 

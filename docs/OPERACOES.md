@@ -27,7 +27,6 @@ não sobe a stack.
    | `MYSQL_ROOT_PASSWORD` | senha forte, usada só pelo container do MySQL e pelo seu healthcheck |
    | `MYSQL_USER` | nome do usuário da aplicação, ex. `storefront` — não use `root` |
    | `MYSQL_PASSWORD` | senha forte, **distinta** da de root |
-   | `REDIS_PASSWORD` | `openssl rand -base64 24` |
    | `JWT_SIGNING_KEY` | `openssl rand -base64 48`. Mínimo 32 caracteres — a API recusa subir com menos. Trocar invalida todos os tokens e desloga todos os admins |
    | `ADMIN_SEED_USERNAME` | usuário do primeiro admin |
    | `ADMIN_SEED_PASSWORD` | senha do primeiro admin |
@@ -46,6 +45,24 @@ não sobe a stack.
    ```bash
    docker compose config >/dev/null && echo ok
    ```
+
+   Quando ele reclamar de uma variável que está visivelmente preenchida, use o
+   `env-doctor` — ele diz *por quê*:
+
+   ```bash
+   ./scripts/env-doctor.sh       # Linux/macOS
+   ```
+
+   ```powershell
+   .\scripts\env-doctor.ps1     # Windows
+   ```
+
+   Não altera nada e nunca imprime um valor, só o tamanho, então a saída pode ir
+   para um chamado. Cobre o arquivo com o nome errado (`.env.txt`), o arquivo em
+   UTF-16, valores truncados por `$` ou por ` #`, chaves repetidas, e os casos
+   que o compose aceita e a aplicação recusa depois: `JWT_SIGNING_KEY` com menos
+   de 32 caracteres, `MYSQL_USER=root`, e o par de seed do admin em branco numa
+   instalação nova.
 
 Faltando qualquer obrigatória, o compose **para na hora** e diz qual é:
 
@@ -75,10 +92,12 @@ nova, preencha.
 
 ### Opcionais
 
-Todas têm default e nenhuma impede a aplicação de subir.
+Todas têm default, e só um valor errado em `ENABLED_LOCALES` impede a aplicação
+de subir — de propósito, com o motivo no log.
 
 | Variável | Para quê |
 |---|---|
+| `ENABLED_LOCALES` | Idiomas que este deploy oferece, separados por vírgula; o **primeiro é o padrão**. Vazio = todos que têm tradução (`pt-BR`, `en-NZ`). Lido a cada subida: o admin escolhe o idioma da loja entre eles em `/admin/settings`, a vitrine e o admin só exibem esses, e a API escreve suas mensagens (recusas, validações) no idioma pedido pelo navegador, entre eles. Uma loja num idioma que saiu da lista passa a usar o padrão. Um idioma sem tradução (um erro de digitação como `en-ZN`) impede a API de subir, com o motivo — em vez de rodar com um idioma a menos sem ninguém saber. `STORE_LOCALE` deve ser um deles. A imagem do frontend é construída com o mesmo valor (build arg `VITE_ENABLED_LOCALES`), para a página já nascer no idioma padrão — `<html lang>`, título, prévia de link, nome do app instalado — em vez de português até a API responder; depois de mudar, `docker compose up --build -d`. A imagem publicada no registro é uma só para todas as lojas e vem sem lista: com `docker compose pull`, a página começa em português até a API responder. No Cloudflare Pages, `VITE_ENABLED_LOCALES` vai nas variáveis do build (`deploy/README.md`) |
 | `STORE_NAME`, `STORE_CURRENCY`, `STORE_LOCALE`, `STORE_COUNTRY_CODE`, `STORE_TIME_ZONE`, `STORE_LOGO_URL` | Valores iniciais da linha de `store_settings`, gravados **uma única vez**, na primeira subida com a tabela vazia. Serve para um deploy novo já chegar apresentável; depois disso a fonte de verdade é a tela `/admin/settings` |
 | `STORE_WHATSAPP_NUMBER` | Exceção à regra acima: é override **vivo**, reaplicado a cada leitura. Ver §8 |
 | `ANALYTICS_RAW_RETENTION_DAYS` | Janela de retenção do `analytics_events` bruto. Default 90 |
@@ -120,7 +139,6 @@ A ordem de inicialização é imposta pelo compose e não precisa de intervenç�
 
 ```
 db (healthy) ──> migrator (roda e termina) ──> backend (healthy) ──> frontend
-redis (healthy) ─────────────────────────────┘
 ```
 
 O `migrator` é um container efêmero que aplica as migrations e sai. O `backend`
@@ -132,11 +150,12 @@ contra um schema desatualizado.
 | Endpoint | Responde |
 |---|---|
 | `GET /health` | o processo está de pé. Sem checagem de dependência, para um soluço no banco não virar loop de restart |
-| `GET /health/ready` | banco alcançável e Redis alcançável. É o que o healthcheck do compose usa |
+| `GET /health/ready` | banco alcançável. É o que o healthcheck do compose usa |
 
-Redis fora do ar retorna `Degraded`, não `Unhealthy`: o cache é otimização e a
-API responde sem ele. Marcar como `Unhealthy` tiraria o container de rotação por
-uma falha não fatal.
+Não há Redis desde a [ADR 0009](adr/0009-cloudflare-na-frente-ec2-so-com-api-e-banco.md):
+o cache de leitura vive na memória da API e não tem como ficar fora do ar sozinho.
+Produção (Cloudflare + Lightsail) tem o próprio passo a passo em [`deploy/README.md`](../deploy/README.md),
+incluindo deploy, rollback, backup e restauração na VPS.
 
 ---
 
@@ -245,12 +264,16 @@ docker run --rm \
 
 | Workflow | Dispara em | Faz |
 |---|---|---|
-| `ci.yml` | PR e push na `main` | build do backend em Release com warnings-as-errors, `dotnet format`, checagem de migration pendente; type-check, lint, prettier e build do frontend; validação dos dois stacks de compose |
-| `docker.yml` | push na `main` e tags `v*` | build e push de `pharmacy-backend`, `pharmacy-migrator` e `pharmacy-frontend` no GHCR, com scan Trivy |
+| `ci.yml` | PR, e chamado pelo `release.yml` | build do backend em Release com warnings-as-errors, `dotnet format`, checagem de migration pendente, testes com MySQL 8.4; type-check, lint, prettier, Vitest e build do frontend; E2E (Chromium); validação de todos os stacks de compose; ShellCheck dos scripts da VPS |
+| `release.yml` | push na `main` e tags `v*` | CI, depois `storefront-backend`, `storefront-migrator` e `storefront-frontend` no GHCR (`sha-<commit>`, `main`, `latest`, versão), depois Trivy e, na `main`, o deploy |
+| `deploy.yml` | chamado pelo `release.yml`; à mão para rollback | API na VPS por SSH (`deploy/lightsail/bin/release`), conferência de `/health/ready` pela Cloudflare, depois a vitrine no Pages |
 
-O Trivy roda em modo relatório (`continue-on-error`) e publica no Security tab.
-Falhar o publish por CVE de imagem base bloquearia deploy por algo que este
-repositório não tem como corrigir.
+O Trivy roda num job à parte, só com leitura, em modo relatório
+(`continue-on-error`), e publica no Security tab. Falhar o release por CVE de
+imagem base bloquearia deploy por algo que este repositório não tem como corrigir.
+
+Toda action é fixada pelo SHA do commit, com a versão no comentário. Para
+atualizar uma, troque o SHA e o comentário juntos (`gh api repos/<dono>/<action>/commits/<tag> --jq .sha`).
 
 ### Pendente de configuração manual
 
@@ -258,7 +281,7 @@ repositório não tem como corrigir.
 repositório. Em *Settings → Branches → Add rule* para `main`:
 
 - Require a pull request before merging
-- Require status checks to pass: `Backend`, `Frontend`, `Compose`
+- Require status checks to pass: `Backend`, `Frontend`, `E2E`, `Compose`, `Deploy scripts`
 - Require branches to be up to date before merging
 
 ### `VITE_WHATSAPP_NUMBER` não é mais usado
@@ -271,6 +294,24 @@ definam; pode ser removida.
 
 O mesmo vale para o `logoUrl`: a arte da farmácia está em `frontend/public/logoFarma.png`
 e é referenciada pela configuração, não importada pelo bundle.
+
+E para o `heroImageUrl`, a imagem ao lado do título no topo da vitrine
+(`/admin/settings`, "URL da imagem do topo"). Três formas de servir a imagem:
+
+- **"Enviar imagem"**, no próprio admin: o arquivo (JPEG, PNG ou WebP, até
+  `Uploads:MaxFileSizeBytes`, 5 MB por padrão) vai para o mesmo armazenamento
+  das promoções, o R2 em produção e o disco no compose, e a URL dele aparece no
+  campo. **Ela só vale depois do Salvar.** O banco guarda o caminho neutro, sem o
+  domínio do bucket, então mudar o `Storage:PublicBaseUrl` muda o endereço da
+  imagem do topo junto com o das promoções.
+- **Um endereço https** de onde ela já esteja publicada: basta salvar, sem deploy.
+- **Um arquivo em `frontend/public/`**, referenciado como `/nome.jpg`: o arquivo
+  entra no próximo deploy do frontend (Cloudflare Pages), e só depois disso o
+  caminho passa a existir. Salvo antes, a vitrine mostra o placeholder até o
+  arquivo chegar, nunca uma imagem quebrada.
+
+A imagem é cortada em 4:3 (`object-fit: cover`), exibida a até 176 px de largura;
+algo em torno de 800×600 cobre telas de alta densidade sem pesar.
 
 ---
 
@@ -338,7 +379,6 @@ seja `Storefront.Api`. Não é descuido: esse nome **prefixa todos os volumes**.
 ```bash
 docker volume ls | grep pharmacy-system
 # pharmacy-system_db_data
-# pharmacy-system_redis_data
 # pharmacy-system_promotion_images
 ```
 
@@ -349,7 +389,7 @@ disco. **Só faça isso com os volumes migrados antes:**
 ```bash
 docker compose down                       # sem -v, que apagaria os volumes
 
-for v in db_data redis_data promotion_images; do
+for v in db_data promotion_images; do
   docker volume create "storefront_$v"
   docker run --rm \
     -v "pharmacy-system_$v":/from \

@@ -6,7 +6,10 @@
     "cypress.config.*",
     "nightwatch.conf.*",
     "playwright.config.*",
-    "eslint.config.*"
+    "eslint.config.*",
+    "src/i18n/catalog.ts",
+    "src/i18n/shell.ts",
+    "src/i18n/locales/*.ts"
   ],
   "compilerOptions": {
     "noEmit": true,

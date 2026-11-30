@@ -8,7 +8,12 @@ namespace Storefront.Api.Models
         public int Id { get; set; }
         public string Name { get; set; } = null!;
         public decimal Price { get; set; }
-        public decimal PriceBefore { get; set; }
+        /// <summary>
+        /// The original price, when there is one. Null means the item is simply
+        /// sold at <see cref="Price"/>, which the storefront renders without a
+        /// strikethrough.
+        /// </summary>
+        public decimal? PriceBefore { get; set; }
 
         /// <summary>
         /// Relative URL actually served for this promotion. Equal to the linked
@@ -18,8 +23,43 @@ namespace Storefront.Api.Models
         /// </summary>
         public string ImagePath { get; set; } = null!;
 
+        /// <summary>
+        /// When the promotion starts, as floating wall-clock time: no zone, not UTC.
+        /// </summary>
+        /// <remarks>
+        /// "1 December, midnight" means midnight wherever it is read. The storefront
+        /// compares it with the visitor's own clock (VisibleAt in PromotionService),
+        /// and the frontend parses it as local time on purpose, so the date it prints
+        /// and the countdown beside it agree (promotionUrgency.ts). Serialising it as
+        /// UTC would print every date a day early west of Greenwich; reading it
+        /// through UTC, as the admin form once did, moved it a day early east of it.
+        /// Kept as DateTimeKind.Unspecified so it goes out with no "Z".
+        /// </remarks>
         public DateTime DateStart { get; set; }
+
+        /// <summary>
+        /// The promotion's last day, floating like <see cref="DateStart"/>: it runs
+        /// through the whole of this date, whatever time of day is stored with it.
+        /// </summary>
+        /// <remarks>See <see cref="PromotionWindow"/>.</remarks>
         public DateTime DateEnd { get; set; }
+
+        /// <summary>
+        /// Whether this item may only be dispensed against a prescription.
+        /// </summary>
+        /// <remarks>
+        /// The catalogue had no way to say it, so a shelf of antibiotics carried the
+        /// same "Adicionar" button as a bar of soap. This does not attempt to enforce
+        /// anything — the order still completes over WhatsApp, where a pharmacist
+        /// handles it — but it lets the storefront set the right expectation before a
+        /// customer builds a basket they cannot collect without a doctor.
+        /// <para>
+        /// Defaults to false so every existing row keeps its current meaning: the
+        /// migration must not silently mark a shampoo as prescription-only.
+        /// </para>
+        /// </remarks>
+        [Column("requires_prescription")]
+        public bool RequiresPrescription { get; set; }
 
         // ===== LIFECYCLE =====
 
@@ -69,12 +109,7 @@ namespace Storefront.Api.Models
         [Column("updated_at")]
         public DateTime? UpdatedAt { get; set; }
 
-        /// <summary>
-        /// Whether the storefront may show this promotion at <paramref name="now"/>.
-        /// </summary>
-        public bool IsVisibleAt(DateTime now) =>
-            PromotionStatus.Publishable.Contains(Status)
-            && DateStart <= now
-            && DateEnd >= now;
+        // When the storefront shows it: PromotionWindow, the single copy of that
+        // rule. An IsVisibleAt here used to restate it, unused outside its tests.
     }
 }

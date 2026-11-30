@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
 using Storefront.Api.Data;
 using Storefront.Api.DTOs.ItemPromotion;
 using Storefront.Api.Models;
@@ -43,14 +44,20 @@ namespace Storefront.Api.Services
         private const string PromotionScope = "item-promotions";
 
         private readonly AppDbContext _context;
-        private readonly RedisService _cache;
+        private readonly IVersionedCache _cache;
         private readonly IAuditLogger _audit;
+        private readonly IStringLocalizer<SharedResource> _localizer;
 
-        public CategoryService(AppDbContext context, RedisService cache, IAuditLogger audit)
+        public CategoryService(
+            AppDbContext context,
+            IVersionedCache cache,
+            IAuditLogger audit,
+            IStringLocalizer<SharedResource> localizer)
         {
             _context = context;
             _cache = cache;
             _audit = audit;
+            _localizer = localizer;
         }
 
         // ===============================
@@ -62,7 +69,7 @@ namespace Storefront.Api.Services
             var name = dto.Name.Trim();
 
             if (await ExistsAsync(name, null, ct))
-                return CategoryResult.Rejected($"Já existe uma categoria chamada \"{name}\".");
+                return CategoryResult.Rejected(_localizer["Já existe uma categoria chamada \"{0}\".", name]);
 
             var category = new Category { Name = name, CreatedAt = DateTime.UtcNow };
 
@@ -91,7 +98,7 @@ namespace Storefront.Api.Services
             var name = dto.Name.Trim();
 
             if (await ExistsAsync(name, id, ct))
-                return CategoryResult.Rejected($"Já existe uma categoria chamada \"{name}\".");
+                return CategoryResult.Rejected(_localizer["Já existe uma categoria chamada \"{0}\".", name]);
 
             var previous = category.Name;
             category.Name = name;
@@ -131,8 +138,10 @@ namespace Storefront.Api.Services
             if (inUse > 0)
             {
                 return CategoryResult.Rejected(
-                    $"A categoria \"{category.Name}\" está em uso por {inUse} promoção(ões). "
-                    + "Mova-as para outra categoria antes de excluir.");
+                    _localizer[
+                        "A categoria \"{0}\" está em uso por {1} promoção(ões). Mova-as para outra categoria antes de excluir.",
+                        category.Name,
+                        inUse]);
             }
 
             _context.Categories.Remove(category);

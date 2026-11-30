@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+#
+# Dumps the database to /opt/storefront/backups and, when a bucket is
+# configured (BACKUP_R2_* in .env), copies the dump off the host.
+#
+#   backup [--local] [label]
+#
+# Daily from storefront-backup.timer (label "daily"), and before every deploy
+# from bin/release (--local, label "pre-<commit>"): a deploy should not wait on
+# another network, and the copy it needs is the one on this disk.
+#
+# The images are not here: they live in R2, which keeps them. Only the
+# database exists on this host alone.
+#
+# Restore, on the host (the dumps are the deploy user's, mode 600):
+#   sudo -u deploy gunzip -c /opt/storefront/backups/<file>.sql.gz \
+#     | sudo -u deploy /opt/storefront/current/bin/storefront-compose exec -T db \
+#         sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE"'
+set -euo pipefail
+umask 077
+
+ROOT=${STOREFRONT_ROOT:-/opt/storefront}
+PROJECT=storefront
+if [[ -f $ROOT/deploy.conf ]]; then
+  # shellcheck source=/dev/null
+  source "$ROOT/deploy.conf"
+fi
+
+say() { printf '==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+offsite=1
+if [[ ${1:-} == --local ]]; then
+  offsite=0
+  shift
+fi
+label=${1:-daily}
+[[ $label =~ ^[A-Za-z0-9._-]+$ ]] || die "a label is letters, digits, dot, dash or underscore: $label"
+
+# One value from the .env, read rather than sourced: a compose .env is not
+# shell, and STORE_NAME=Farmácia Central sourced runs a command named Central.
+env_value() {
+  local value
+  value=$(sed -n "s/^$1=//p" "$ROOT/.env" | tail -n 1)
+  value=${value%$'\r'}
+  if [[ $value == \"*\" || $value == \'*\' ]]; then
+    value=${value:1:-1}
+  fi
+  printf '%s' "$value"
+}
+
+db=$(docker ps --quiet \
+  --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=db" \
+  --filter status=running)
+[[ -n $db ]] || die "the database container of project $PROJECT is not running"
+
+dir=$ROOT/backups
+mkdir -p "$dir"
+name="$(date -u +%Y%m%dT%H%M%SZ)-$label.sql.gz"
+
+say "dumping to $dir/$name"
+# The credentials are the container's own environment, so no password is read
+# here or shows in a process list. --single-transaction: a consistent dump
+# without locking the tables, so the shop stays up while it runs.
+docker exec "$db" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot \
+    --single-transaction --routines --triggers --events --no-tablespaces \
+    "$MYSQL_DATABASE"' \
+  | gzip >"$dir/.$name.partial"
+
+# Only a whole, readable dump gets the real name - and only then may old ones go.
+gzip --test "$dir/.$name.partial"
+mv "$dir/.$name.partial" "$dir/$name"
+
+# A typo here must not stop the backups - nor, as a bare number gone wrong,
+# delete the ones there are.
+days=$(env_value BACKUP_RETENTION_DAYS)
+if ! [[ $days =~ ^[0-9]+$ ]] || ((days < 1)); then
+  [[ -z $days ]] || say "BACKUP_RETENTION_DAYS is not a number of days (${days}); keeping 14"
+  days=14
+fi
+find "$dir" -maxdepth 1 -name '*.sql.gz' -mtime "+$days" -delete
+
+bucket=$(env_value BACKUP_R2_BUCKET)
+if ((offsite)) && [[ -n $bucket ]]; then
+  endpoint=$(env_value BACKUP_S3_ENDPOINT)
+  provider=Other
+  if [[ -z $endpoint ]]; then
+    endpoint="https://$(env_value R2_ACCOUNT_ID).r2.cloudflarestorage.com"
+    provider=Cloudflare
+  fi
+
+  say "copying to $bucket"
+  # rclone configured entirely from the environment, and the keys passed by
+  # name: docker reads their values from this process, so they never appear
+  # on a command line. The dump goes in on stdin (rcat) rather than through a
+  # mounted directory, so nothing about this host's paths has to line up with
+  # the daemon's.
+  RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=$(env_value BACKUP_R2_ACCESS_KEY_ID) \
+  RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=$(env_value BACKUP_R2_SECRET_ACCESS_KEY) \
+    docker run --rm --interactive \
+      -e RCLONE_CONFIG_OFFSITE_TYPE=s3 \
+      -e RCLONE_CONFIG_OFFSITE_PROVIDER="$provider" \
+      -e RCLONE_CONFIG_OFFSITE_ENDPOINT="$endpoint" \
+      -e RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID \
+      -e RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY \
+      -e RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET=true \
+      rclone/rclone:1.76.0 rcat "offsite:$bucket/db/$name" <"$dir/$name"
+fi
+
+say "done: $(du -h "$dir/$name" | cut -f1)"

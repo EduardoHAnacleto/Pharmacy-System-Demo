@@ -1,10 +1,11 @@
 <template>
   <section class="py-4">
     <div class="container">
-      <!-- HEADER -->
-      <div class="d-flex justify-content-between align-items-center mb-4">
-        <h3>{{ t('admin.title') }}</h3>
-        <div class="d-flex gap-2">
+      <!-- HEADER: wraps, so the title and the three buttons never push an
+           iPhone-wide screen sideways (they needed 393 px of its 390). -->
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <h3 class="mb-0">{{ t('admin.title') }}</h3>
+        <div class="d-flex flex-wrap gap-2">
           <RouterLink class="btn btn-outline-primary btn-sm" to="/admin/insights">
             {{ t('nav.insights') }}
           </RouterLink>
@@ -87,17 +88,63 @@
               <input id="promotion-end" type="date" class="form-control" v-model="form.dateEnd" />
             </div>
 
-            <!-- Hidden while editing: the image belongs to the media asset and is
-                 replaced through reactivation, not through an update. -->
-            <div v-if="!editingId" class="col-md-6 mb-2">
-              <label class="form-label small" for="promotion-image">{{ t('admin.image') }}</label>
+            <!--
+              Required to create, optional to edit. While editing, the picker
+              sits behind a button: the current image is already chosen, and a
+              bare "no file selected" box read as if it had been lost. The new
+              file is sent on Save and dropped on Cancel, like every other field.
+            -->
+            <div class="col-md-6 mb-2">
+              <label v-if="!editingId" class="form-label small" for="promotion-image">
+                {{ t('admin.image') }}
+              </label>
               <input
                 id="promotion-image"
+                ref="imageInput"
+                :key="imageInputKey"
                 type="file"
                 accept="image/*"
                 class="form-control"
+                :class="{ 'd-none': editingId }"
                 @change="handleImageUpload"
               />
+
+              <template v-if="editingId">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    @click="imageInput?.click()"
+                  >
+                    {{ t('admin.replaceImage') }}
+                  </button>
+                  <button
+                    v-if="imageFile"
+                    type="button"
+                    class="btn btn-link btn-sm"
+                    @click="keepCurrentImage"
+                  >
+                    {{ t('admin.keepCurrentImage') }}
+                  </button>
+                </div>
+                <small v-if="imageFile" class="form-text text-muted d-block">
+                  {{ t('admin.replaceImagePending') }}
+                </small>
+                <small v-else-if="editingImage.missing" class="form-text text-warning d-block">
+                  {{ t('admin.imageMissingHint') }}
+                </small>
+                <small v-else class="form-text text-muted d-block">
+                  {{ t('admin.replaceImageHelp', { max: maxImageMegabytes }) }}
+                </small>
+              </template>
+              <small v-else class="form-text text-muted d-block">
+                {{ t('admin.imageHint', { max: maxImageMegabytes }) }}
+              </small>
+
+              <!-- Said before the upload, not after: see utils/imageUpload. -->
+              <small v-if="imageError" class="form-text text-danger d-block" role="alert">
+                {{ imageError }}
+              </small>
             </div>
 
             <div class="col-md-6 mb-2 d-flex align-items-center">
@@ -119,6 +166,25 @@
               v-model="form.publish"
             />
             <label class="form-check-label" for="promotion-publish">{{ t('admin.publish') }}</label>
+          </div>
+
+          <!--
+            Marks the item as prescription-only. Nothing enforces it — the order
+            still leaves through WhatsApp, where a pharmacist handles it — but
+            the storefront then says so on the card and again in the basket,
+            instead of putting the same "Adicionar" button on an antibiotic and
+            a bar of soap.
+          -->
+          <div class="form-check my-2">
+            <input
+              id="promotion-prescription"
+              class="form-check-input"
+              type="checkbox"
+              v-model="form.requiresPrescription"
+            />
+            <label class="form-check-label" for="promotion-prescription">
+              {{ t('admin.requiresPrescription') }}
+            </label>
           </div>
 
           <div class="d-flex gap-2 mt-2">
@@ -148,7 +214,27 @@
       <!-- LIST -->
       <div class="card mb-4">
         <div class="card-body">
-          <h5 class="mb-3">{{ t('admin.registered') }}</h5>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <h5 class="m-0">{{ t('admin.registered') }}</h5>
+
+            <!-- BROADCAST -->
+            <!--
+              The countdown the storefront already computes, asked from the other
+              side of the counter: what is worth telling customers today. It
+              opens WhatsApp with the message written and no recipient, so the
+              shopkeeper chooses the contact, group or list themselves.
+            -->
+            <a
+              v-if="endingSoon.length > 0"
+              class="btn btn-sm btn-success ms-auto"
+              :href="broadcastHref"
+              target="_blank"
+              rel="noopener"
+            >
+              <i class="bi bi-whatsapp me-1" aria-hidden="true"></i>
+              {{ t('admin.broadcastEndingSoon', { count: endingSoon.length }) }}
+            </a>
+          </div>
 
           <div class="table-responsive">
             <table class="table table-striped align-middle">
@@ -237,7 +323,7 @@
                   <td style="width: 64px">
                     <img
                       v-if="!p.imageMissing"
-                      :src="apiUrl(p.imageUrl)"
+                      :src="p.imageUrl"
                       :alt="p.name"
                       class="img-thumbnail"
                       style="max-height: 48px"
@@ -371,17 +457,22 @@ import {
   renameCategory,
   type Category,
 } from '@/services/itemPromotionService'
-import { apiUrl } from '@/services/apiBase'
 import { formatDate, formatMoney } from '@/utils/format'
+import { fromDateInput, toDateInput } from '@/utils/floatingDate'
+import { MAX_IMAGE_BYTES, megabytes } from '@/utils/imageUpload'
+import { discountOf } from '@/utils/promotionPricing'
+import { broadcastLink, endingSoonForBroadcast } from '@/utils/promotionBroadcast'
+import { useSettingsStore } from '@/stores/settings'
 import { STATUS_BADGE_CLASS, STATUS_LABELS, type ItemPromotion } from '@/types/itemPromotion'
 
 /* ======================
    ROUTER / STORE
 ====================== */
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const promotionsStore = usePromotionsStore()
 const authStore = useAuthStore()
+const settings = useSettingsStore()
 
 /* ======================
    FORM STATE
@@ -393,6 +484,7 @@ const form = reactive({
   dateStart: '',
   dateEnd: '',
   publish: true,
+  requiresPrescription: false,
   categoryId: null as number | null,
 })
 
@@ -405,6 +497,27 @@ const formError = ref(false)
 const imageFile = ref<File | null>(null)
 const imagePreview = ref<string | undefined>(undefined)
 
+/** The picker, opened by the "change image" button while editing. */
+const imageInput = ref<HTMLInputElement | null>(null)
+
+/**
+ * Bumped to remount the picker: a file input's value cannot be set, only
+ * cleared by replacing the element, and a stale file name after a save or a
+ * "keep the current one" reads as if that file were still pending.
+ */
+const imageInputKey = ref(0)
+
+/** The image the promotion being edited has now, to return to on "keep". */
+const editingImage = ref<{ url: string | undefined; missing: boolean }>({
+  url: undefined,
+  missing: false,
+})
+
+/** Why the last file chosen was not taken, or null. */
+const imageError = ref<string | null>(null)
+
+const maxImageMegabytes = computed(() => megabytes(MAX_IMAGE_BYTES, locale.value))
+
 /* ======================
    DATA
 ====================== */
@@ -412,6 +525,52 @@ const categories = ref<Category[]>([])
 const promotions = computed(() => promotionsStore.promotions)
 const archived = computed(() => promotionsStore.archived)
 const missingImageCount = computed(() => promotionsStore.missingImageCount)
+
+/* ======================
+   BROADCAST
+
+   The same final-week window the storefront marks on a card, asked from behind
+   the counter: what is worth sending to customers today. Selection lives in
+   utils with its own tests; the wording is assembled here, where the shop's
+   locale and the translations are.
+====================== */
+const endingSoon = computed(() => endingSoonForBroadcast(promotions.value))
+
+const broadcastHref = computed(() => {
+  const lines = endingSoon.value.map(({ promotion, daysLeft }) => {
+    const price = formatMoney(promotion.price)
+    const discount = discountOf(promotion.price, promotion.priceBefore)
+
+    const priceText = discount
+      ? t('admin.broadcastLineDiscounted', {
+          was: formatMoney(promotion.priceBefore as number),
+          now: price,
+          percent: discount.percent,
+        })
+      : price
+
+    return t('admin.broadcastLine', {
+      name: promotion.name,
+      price: priceText,
+      deadline: broadcastDeadline(daysLeft),
+    })
+  })
+
+  const message = [
+    t('admin.broadcastHeading', { store: settings.settings.storeName }),
+    '',
+    ...lines,
+  ].join('\n')
+
+  return broadcastLink(message)
+})
+
+function broadcastDeadline(days: number): string {
+  if (days === 0) return t('product.endingToday').toLocaleLowerCase(settings.settings.locale)
+  if (days === 1) return t('product.endingTomorrow').toLocaleLowerCase(settings.settings.locale)
+
+  return t('product.daysLeft', { count: days }).toLocaleLowerCase(settings.settings.locale)
+}
 const requestError = computed(() => promotionsStore.error)
 
 /* ======================
@@ -431,23 +590,68 @@ function handleImageUpload(event: Event) {
   const file = input.files?.[0]
   if (!file) return
 
+  if (file.size > MAX_IMAGE_BYTES) {
+    // Refused here, before a byte is sent; whatever was chosen before stays.
+    imageError.value = t('admin.imageTooLarge', {
+      size: megabytes(file.size, locale.value),
+      max: maxImageMegabytes.value,
+    })
+    imageInputKey.value++
+    return
+  }
+
+  imageError.value = null
   imageFile.value = file
 
   const reader = new FileReader()
   reader.onload = () => {
-    imagePreview.value = reader.result as string
+    // A file dropped or replaced before it finished reading must not land.
+    if (imageFile.value === file) imagePreview.value = reader.result as string
   }
   reader.readAsDataURL(file)
+}
+
+/** Drops the file chosen while editing, back to the promotion's own image. */
+function keepCurrentImage() {
+  imageError.value = null
+  imageFile.value = null
+  imagePreview.value = editingImage.value.url
+  imageInputKey.value++
 }
 
 /* ======================
    VALIDATION
 ====================== */
+/**
+ * The original price, or null when the field is left blank.
+ *
+ * Blanking a number input under `v-model.number` yields '' rather than null,
+ * so both spellings of "not given" collapse to null here. Absent is a
+ * legitimate answer: the item is then sold at `price` alone.
+ */
+const priceBefore = computed<number | null>(() =>
+  typeof form.priceBefore === 'number' && Number.isFinite(form.priceBefore)
+    ? form.priceBefore
+    : null,
+)
+
+/**
+ * The price, or null when the box is empty.
+ *
+ * The same trap priceBefore above was written for: clearing a `v-model.number`
+ * input leaves '', not null, so a bare `form.price === null` let an empty price
+ * through. The comparison below then coerced `'' < 10` to `0 < 10` and reported
+ * the form as valid, so submit fired and the server rejected `price=` — a
+ * request error where the form should simply have said what was missing.
+ */
+const price = computed<number | null>(() =>
+  typeof form.price === 'number' && Number.isFinite(form.price) ? form.price : null,
+)
+
 const isFormValid = computed(() => {
   if (
     !form.name ||
-    form.price === null ||
-    form.priceBefore === null ||
+    price.value === null ||
     form.categoryId === null ||
     !form.dateStart ||
     !form.dateEnd
@@ -455,11 +659,12 @@ const isFormValid = computed(() => {
     return false
   }
 
-  // An image is required to create, but not to edit: an update leaves the
-  // existing media asset alone.
+  // An image is required to create, but not to edit: an edit without a new
+  // file keeps the promotion's current image.
   if (!editingId.value && !imageFile.value) return false
 
-  return form.price < form.priceBefore
+  // Only a supplied original price has to be a real discount.
+  return priceBefore.value === null || price.value < priceBefore.value
 })
 
 /* ======================
@@ -484,28 +689,40 @@ async function create() {
   const payload: PromotionCreatePayload = {
     name: form.name,
     price: form.price!,
-    priceBefore: form.priceBefore!,
+    priceBefore: priceBefore.value,
     image: imageFile.value!,
-    dateStart: form.dateStart,
-    dateEnd: form.dateEnd,
+    dateStart: fromDateInput(form.dateStart),
+    dateEnd: fromDateInput(form.dateEnd),
     publish: form.publish,
     categoryId: form.categoryId!,
     productType: 'default',
+    requiresPrescription: form.requiresPrescription,
   }
 
   return promotionsStore.addPromotion(payload)
 }
 
 async function saveEdit(id: number) {
+  // The image first. Refused, and nothing has changed yet: the admin picks
+  // another file. Accepted, and it is no longer pending, so if the fields fail
+  // after it, saving again sends only the fields.
+  if (imageFile.value) {
+    if (!(await promotionsStore.replaceImage(id, imageFile.value))) return false
+
+    imageFile.value = null
+    editingImage.value = { url: imagePreview.value, missing: false }
+  }
+
   const payload: PromotionUpdatePayload = {
     name: form.name,
     price: form.price!,
-    priceBefore: form.priceBefore!,
-    dateStart: new Date(form.dateStart).toISOString(),
-    dateEnd: new Date(form.dateEnd).toISOString(),
+    priceBefore: priceBefore.value,
+    dateStart: fromDateInput(form.dateStart),
+    dateEnd: fromDateInput(form.dateEnd),
     publish: form.publish,
     categoryId: form.categoryId!,
     productType: 'default',
+    requiresPrescription: form.requiresPrescription,
   }
 
   return promotionsStore.updatePromotion(id, payload)
@@ -523,26 +740,27 @@ function startEdit(promotion: ItemPromotion) {
   form.name = promotion.name
   form.price = promotion.price
   form.priceBefore = promotion.priceBefore
-  form.dateStart = dateInputValue(promotion.dateStart)
-  form.dateEnd = dateInputValue(promotion.dateEnd)
+  // As written, never through Date: see utils/floatingDate.
+  form.dateStart = toDateInput(promotion.dateStart)
+  form.dateEnd = toDateInput(promotion.dateEnd)
   form.publish = promotion.status !== 'Draft'
   form.categoryId = promotion.categoryId ?? null
+  form.requiresPrescription = promotion.requiresPrescription
 
+  editingImage.value = {
+    url: promotion.imageMissing ? undefined : promotion.imageUrl,
+    missing: promotion.imageMissing,
+  }
   imageFile.value = null
-  imagePreview.value = promotion.imageMissing ? undefined : apiUrl(promotion.imageUrl)
+  imagePreview.value = editingImage.value.url
+  imageInputKey.value++
+  imageError.value = null
 
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function cancelEdit() {
   resetForm()
-}
-
-/** `<input type="date">` accepts only `yyyy-MM-dd`. */
-function dateInputValue(value: string): string {
-  const date = new Date(value)
-
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10)
 }
 
 async function archive(id: number) {
@@ -579,8 +797,8 @@ function windowPayload() {
   if (!start || !end) return null
 
   return {
-    dateStart: new Date(start).toISOString(),
-    dateEnd: new Date(end).toISOString(),
+    dateStart: fromDateInput(start),
+    dateEnd: fromDateInput(end),
     publish: true,
   }
 }
@@ -673,9 +891,15 @@ function resetForm() {
   form.dateEnd = ''
   form.publish = true
   form.categoryId = null
+  // Back to false, never carried over: a new promotion inheriting the last
+  // one's prescription flag is how a shampoo ends up marked prescription-only.
+  form.requiresPrescription = false
 
   imageFile.value = null
   imagePreview.value = undefined
+  imageInputKey.value++
+  imageError.value = null
+  editingImage.value = { url: undefined, missing: false }
 }
 
 /* ======================

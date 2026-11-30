@@ -14,6 +14,8 @@ primeira vez. Escolha de biblioteca trivial não é ADR.
 | [0003](0003-jwt-com-refresh-token-em-cookie.md) | JWT em memória + refresh token em cookie HttpOnly | Aceita |
 | [0004](0004-migrations-como-dono-do-schema.md) | EF Migrations como dono do schema, aplicadas por um serviço separado | Aceita |
 | [0005](0005-white-label-antes-de-multi-tenant.md) | White-label single-tenant antes de multi-tenant | Aceita |
-| [0006](0006-cache-versionado-em-vez-de-varredura.md) | Cache com chave versionada em vez de varredura de keyspace | Aceita |
+| [0006](0006-cache-versionado-em-vez-de-varredura.md) | Cache com chave versionada em vez de varredura de keyspace | Aceita; o Redis saiu na 0009, o esquema ficou |
 | [0007](0007-arquivar-em-vez-de-apagar.md) | Arquivar promoções em vez de apagar | Aceita |
 | [0008](0008-testcontainers-com-skip.md) | Testcontainers com skip explícito em vez de provedor em memória | Aceita |
+| [0009](0009-cloudflare-na-frente-ec2-so-com-api-e-banco.md) | Cloudflare na frente (Pages, R2, Tunnel, cache); a EC2 só com a API e o banco | Aceita; o host passou a Lightsail na 0010 |
+| [0010](0010-lightsail-e-deploy-continuo.md) | Lightsail no lugar da EC2; deploy contínuo por SSH com a chave presa a um comando; MySQL 8.4 | Aceita |

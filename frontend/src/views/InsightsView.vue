@@ -13,16 +13,16 @@
       <div class="card mb-4">
         <div class="card-body row g-2 align-items-end">
           <div class="col-md-3">
-            <label class="form-label small">{{ t('insights.from') }}</label>
-            <input type="date" class="form-control" v-model="range.from" />
+            <label class="form-label small" for="insights-from">{{ t('insights.from') }}</label>
+            <input id="insights-from" type="date" class="form-control" v-model="range.from" />
           </div>
           <div class="col-md-3">
-            <label class="form-label small">{{ t('insights.to') }}</label>
-            <input type="date" class="form-control" v-model="range.to" />
+            <label class="form-label small" for="insights-to">{{ t('insights.to') }}</label>
+            <input id="insights-to" type="date" class="form-control" v-model="range.to" />
           </div>
           <div class="col-md-3">
             <button class="btn btn-primary" :disabled="loading" @click="load">
-              {{ loading ? t('insights.loading') : t('insights.apply') }}
+              {{ loading ? t('common.loading') : t('insights.apply') }}
             </button>
           </div>
         </div>
@@ -35,7 +35,7 @@
         <div class="card-body">
           <h5 class="mb-3">{{ t('insights.alertsTitle') }}</h5>
           <ul class="mb-0">
-            <li v-for="(alert, index) in alerts" :key="index">{{ alertText(alert) }}</li>
+            <li v-for="(alert, index) in alerts" :key="index">{{ alert.message }}</li>
           </ul>
         </div>
       </div>
@@ -45,7 +45,7 @@
         <div class="card-body">
           <h5 class="mb-1">{{ t('insights.funnelTitle') }}</h5>
           <p class="text-muted small">{{ t('insights.funnelIntro') }}</p>
-          <!-- Dito, e não escondido: são limites superiores, nunca subcontagem. -->
+          <!-- Said, not hidden: these are upper bounds, never undercounts. -->
           <p class="text-muted small fst-italic">{{ t('insights.funnelCaveat') }}</p>
 
           <div class="row text-center g-3">
@@ -109,12 +109,12 @@
             <table class="table table-sm align-middle">
               <thead>
                 <tr>
-                  <th>{{ t('insights.promotion') }}</th>
-                  <th class="text-end">{{ t('insights.visits') }}</th>
-                  <th class="text-end">{{ t('insights.addedToCart') }}</th>
-                  <th class="text-end">{{ t('insights.conversion') }}</th>
-                  <th class="text-end">{{ t('insights.quantitySold') }}</th>
-                  <th class="text-end">{{ t('insights.revenue') }}</th>
+                  <th>{{ t('insights.columns.promotion') }}</th>
+                  <th class="text-end">{{ t('insights.columns.views') }}</th>
+                  <th class="text-end">{{ t('insights.columns.addToCart') }}</th>
+                  <th class="text-end">{{ t('insights.columns.conversion') }}</th>
+                  <th class="text-end">{{ t('insights.columns.quantity') }}</th>
+                  <th class="text-end">{{ t('insights.columns.revenue') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -154,7 +154,7 @@
               :disabled="downloading === dataset"
               @click="download(dataset)"
             >
-              {{ downloading === dataset ? t('insights.downloading') : dataset }}
+              {{ downloading === dataset ? t('insights.downloading') : datasetName(dataset) }}
             </button>
           </div>
         </div>
@@ -165,8 +165,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
   defaultRange,
   downloadExport,
@@ -176,7 +176,7 @@ import {
   getSales,
   listExportDatasets,
 } from '@/services/insightsService'
-import { formatDate, formatMoney, formatPercent } from '@/utils/format'
+import { formatMoney, formatPercent } from '@/utils/format'
 import type {
   Funnel,
   OperationalAlert,
@@ -216,38 +216,32 @@ const downloading = ref<string | null>(null)
 const error = ref<string | null>(null)
 
 const funnelSteps = computed(() => [
-  { label: t('insights.funnelViews'), value: funnel.value.promotionViews, rate: null },
+  { label: t('insights.funnel.views'), value: funnel.value.promotionViews, rate: null },
   {
-    label: t('insights.funnelAddToCart'),
+    label: t('insights.funnel.addToCart'),
     value: funnel.value.addToCart,
     rate: funnel.value.viewToCartRate,
   },
   {
-    label: t('insights.funnelCheckout'),
+    label: t('insights.funnel.checkout'),
     value: funnel.value.checkoutStarted,
     rate: funnel.value.cartToCheckoutRate,
   },
   {
-    label: t('insights.funnelWhatsApp'),
+    label: t('insights.funnel.whatsApp'),
     value: funnel.value.whatsAppClicks,
     rate: funnel.value.checkoutToHandoffRate,
   },
-  { label: t('insights.funnelOrders'), value: funnel.value.orders, rate: null },
+  { label: t('insights.funnel.orders'), value: funnel.value.orders, rate: null },
 ])
 
-// The API still sends each alert as a sentence in Portuguese (`message`), but
-// also its kind and the values in it, so the sentence is written here in the
-// shop's language. A kind this build does not know yet falls back to the API's
-// sentence rather than to nothing.
-function alertText(alert: OperationalAlert): string {
-  const key = `insights.alerts.${alert.kind}`
-  if (!te(key)) return alert.message
-
-  return t(key, {
-    name: alert.promotionName ?? '',
-    date: alert.date ? formatDate(alert.date) : '',
-    count: alert.count ?? 0,
-  })
+/**
+ * The API lists its exports by key ("order-items"). Each known one has a name;
+ * one added on the API before this page learns it still shows, as its key.
+ */
+function datasetName(dataset: string) {
+  const key = `insights.datasets.${dataset}`
+  return te(key) ? t(key) : dataset
 }
 
 // Formatting follows the shop's own locale and currency; the dashboard used to
@@ -272,7 +266,7 @@ async function load() {
     sales.value = salesData
     alerts.value = alertsData
   } catch {
-    error.value = t('insights.loadFailed')
+    error.value = t('errors.loadInsights')
   } finally {
     loading.value = false
   }
@@ -285,7 +279,7 @@ async function download(dataset: string) {
   try {
     await downloadExport(dataset, range.value)
   } catch {
-    error.value = t('insights.exportFailed', { dataset })
+    error.value = t('errors.exportDataset', { dataset: datasetName(dataset) })
   } finally {
     downloading.value = null
   }

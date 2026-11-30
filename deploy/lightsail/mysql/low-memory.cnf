@@ -1,0 +1,30 @@
+# MySQL sized for a small instance it shares with the API (Lightsail, 2 GB).
+#
+# The stock defaults assume a dedicated database server. On 2 GB the
+# Performance Schema alone reserves a few hundred MB, and a buffer pool sized
+# for a large host leaves the API to be killed by the kernel when memory runs
+# out. This shop's working set - promotions, categories, settings, a few
+# months of daily analytics - is a few MB, and Cloudflare absorbs nearly every
+# read before it gets here.
+
+[mysqld]
+# The cache for table and index pages. 256 MB holds this database many times
+# over; raise it only if the analytics tables ever outgrow it.
+innodb_buffer_pool_size = 256M
+innodb_log_buffer_size = 8M
+
+# Instrumentation nobody reads on this host, at a cost of hundreds of MB.
+performance_schema = OFF
+
+# The API is the only client, and its connection pool stays far below this.
+max_connections = 40
+thread_cache_size = 8
+table_open_cache = 400
+
+# Per-connection buffers multiply by max_connections; keep them modest.
+tmp_table_size = 16M
+max_heap_table_size = 16M
+
+# Clients connect over the Docker network by address; a reverse DNS lookup
+# per connection only adds latency.
+skip-name-resolve

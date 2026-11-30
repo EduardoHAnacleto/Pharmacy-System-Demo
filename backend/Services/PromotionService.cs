@@ -1,11 +1,14 @@
-using Microsoft.AspNetCore.SignalR;
+using System.Globalization;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
 using Storefront.Api.Data;
 using Storefront.Api.DTOs;
 using Storefront.Api.DTOs.ItemPromotion;
-using Storefront.Api.Hubs;
 using Storefront.Api.Mapping;
 using Storefront.Api.Models;
+using Storefront.Api.Options;
 using Storefront.Api.Utility;
 
 namespace Storefront.Api.Services
@@ -29,6 +32,10 @@ namespace Storefront.Api.Services
 
         Task<PromotionResult> UpdateAsync(
             int id, ItemPromotionUpdateRequestDto dto, int userId, CancellationToken ct = default);
+
+        /// <summary>Points one promotion at new artwork, leaving every other field alone.</summary>
+        Task<PromotionResult> ReplaceImageAsync(
+            int id, IFormFile image, int userId, string userName, CancellationToken ct = default);
 
         /// <summary>Retires a promotion, keeping the row and its image.</summary>
         Task<PromotionResult> ArchiveAsync(int id, int userId, CancellationToken ct = default);
@@ -63,32 +70,49 @@ namespace Storefront.Api.Services
 
     public class PromotionService : IPromotionService
     {
-        private const string PromotionScope = "item-promotions";
+        // Internal so the media audit can drop cached promotions whose
+        // ImageMissing it has just changed.
+        internal const string PromotionScope = "item-promotions";
         private const string CategoryScope = "categories";
+
+        private string ArchivedIsReadOnly =>
+            _localizer["Promoção arquivada não pode ser editada. Reative-a primeiro."];
+
+        private string InvalidImageFormat =>
+            _localizer["Formato de imagem inválido. Envie JPEG, PNG ou WebP."];
 
         private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
 
         private readonly AppDbContext _context;
-        private readonly RedisService _cache;
+        private readonly IVersionedCache _cache;
         private readonly IMediaAssetService _media;
         private readonly IAuditLogger _audit;
-        private readonly IHubContext<PromotionsHub> _hub;
         private readonly ILogger<PromotionService> _logger;
+        private readonly IStringLocalizer<SharedResource> _localizer;
+
+        /// <summary>The storage's public origin, joined onto every image path.</summary>
+        private readonly string _imageBaseUrl;
+
+        private readonly Expression<Func<ItemPromotion, ItemPromotionResponseDto>> _toDto;
 
         public PromotionService(
             AppDbContext context,
-            RedisService cache,
+            IVersionedCache cache,
             IMediaAssetService media,
             IAuditLogger audit,
-            IHubContext<PromotionsHub> hub,
-            ILogger<PromotionService> logger)
+            IOptions<StorageOptions> storage,
+            ILogger<PromotionService> logger,
+            IStringLocalizer<SharedResource> localizer)
         {
             _context = context;
             _cache = cache;
             _media = media;
             _audit = audit;
-            _hub = hub;
             _logger = logger;
+            _localizer = localizer;
+
+            _imageBaseUrl = storage.Value.PublicBaseUrl;
+            _toDto = ItemPromotionMapping.ToResponseDto(_imageBaseUrl);
         }
 
         // ===============================
@@ -98,20 +122,21 @@ namespace Storefront.Api.Services
             ItemPromotionCreateRequestDto dto, int userId, string userName, CancellationToken ct = default)
         {
             if (dto.Image == null || dto.Image.Length == 0)
-                return PromotionResult.Rejected("Imagem é obrigatória.");
+                return PromotionResult.Rejected(_localizer["Imagem é obrigatória."]);
 
             var rejection = ValidateWindowAndPrices(dto.Price, dto.PriceBefore, dto.DateStart, dto.DateEnd);
             if (rejection != null)
                 return PromotionResult.Rejected(rejection);
 
             if (!await _context.Categories.AnyAsync(c => c.Id == dto.CategoryId, ct))
-                return PromotionResult.Rejected("Categoria inválida.");
+                return PromotionResult.Rejected(_localizer["Categoria inválida."]);
 
             var asset = await _media.StoreAsync(dto.Image, userId, ct);
             if (asset == null)
-                return PromotionResult.Rejected("Formato de imagem inválido. Envie JPEG, PNG ou WebP.");
+                return PromotionResult.Rejected(InvalidImageFormat);
 
-            var status = DeriveStatus(dto.Publish, dto.DateStart, dto.DateEnd, DateTime.UtcNow);
+            var status = PromotionWindow.StatusAt(
+                dto.Publish, dto.DateStart, dto.DateEnd, await ShopClock.NowAsync(_context, ct));
 
             var promotion = new ItemPromotion
             {
@@ -121,8 +146,9 @@ namespace Storefront.Api.Services
                 ImagePath = asset.FilePath,
                 MediaAssetId = asset.Id,
 
-                DateStart = dto.DateStart,
-                DateEnd = dto.DateEnd,
+                DateStart = Floating(dto.DateStart),
+                DateEnd = Floating(dto.DateEnd),
+                RequiresPrescription = dto.RequiresPrescription,
 
                 Status = status,
                 CategoryId = dto.CategoryId,
@@ -139,9 +165,9 @@ namespace Storefront.Api.Services
 
             await RecordTransitionAsync(promotion, null, status, userId, "created", ct);
             await _audit.RecordAsync(userId, userName, "create", nameof(ItemPromotion), promotion.Id, null, ct);
-            await NotifyChangedAsync();
+            await InvalidateCacheAsync();
 
-            return new PromotionResult(true, promotion.ToDto());
+            return new PromotionResult(true, promotion.ToDto(_imageBaseUrl));
         }
 
         // ===============================
@@ -156,26 +182,27 @@ namespace Storefront.Api.Services
                 return PromotionResult.Missing();
 
             if (promotion.Status == PromotionStatus.Archived)
-                return PromotionResult.Rejected(
-                    "Promoção arquivada não pode ser editada. Reative-a primeiro.");
+                return PromotionResult.Rejected(ArchivedIsReadOnly);
 
             var rejection = ValidateWindowAndPrices(dto.Price, dto.PriceBefore, dto.DateStart, dto.DateEnd);
             if (rejection != null)
                 return PromotionResult.Rejected(rejection);
 
             if (!await _context.Categories.AnyAsync(c => c.Id == dto.CategoryId, ct))
-                return PromotionResult.Rejected("Categoria inválida.");
+                return PromotionResult.Rejected(_localizer["Categoria inválida."]);
 
             var previousStatus = promotion.Status;
 
             promotion.Name = dto.Name;
             promotion.Price = dto.Price;
             promotion.PriceBefore = dto.PriceBefore;
-            promotion.DateStart = dto.DateStart;
-            promotion.DateEnd = dto.DateEnd;
+            promotion.DateStart = Floating(dto.DateStart);
+            promotion.DateEnd = Floating(dto.DateEnd);
             promotion.CategoryId = dto.CategoryId;
             promotion.ProductType = dto.ProductType;
-            promotion.Status = DeriveStatus(dto.Publish, dto.DateStart, dto.DateEnd, DateTime.UtcNow);
+            promotion.RequiresPrescription = dto.RequiresPrescription;
+            promotion.Status = PromotionWindow.StatusAt(
+                dto.Publish, dto.DateStart, dto.DateEnd, await ShopClock.NowAsync(_context, ct));
             promotion.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync(ct);
@@ -184,9 +211,56 @@ namespace Storefront.Api.Services
                 await RecordTransitionAsync(promotion, previousStatus, promotion.Status, userId, "edited", ct);
 
             await _audit.RecordAsync(userId, null, "update", nameof(ItemPromotion), id, null, ct);
-            await NotifyChangedAsync();
+            await InvalidateCacheAsync();
 
-            return new PromotionResult(true, promotion.ToDto());
+            return new PromotionResult(true, promotion.ToDto(_imageBaseUrl));
+        }
+
+        // ===============================
+        // REPLACE IMAGE
+        // ===============================
+
+        /// <remarks>
+        /// Only this promotion moves to the new artwork. Others sharing the old
+        /// asset - earlier runs of the same campaign, its duplicates - keep theirs,
+        /// so each one's history still shows what it actually displayed. The old
+        /// asset stays in the media library for the same reason.
+        /// <para>
+        /// The upload goes through <see cref="IMediaAssetService.StoreAsync"/>, so
+        /// sending the same bytes as an asset whose file was lost restores that
+        /// file for every promotion that shares it, this one included.
+        /// </para>
+        /// </remarks>
+        public async Task<PromotionResult> ReplaceImageAsync(
+            int id, IFormFile image, int userId, string userName, CancellationToken ct = default)
+        {
+            var promotion = await _context.ItemPromotions.FindAsync([id], ct);
+
+            if (promotion == null)
+                return PromotionResult.Missing();
+
+            if (promotion.Status == PromotionStatus.Archived)
+                return PromotionResult.Rejected(ArchivedIsReadOnly);
+
+            var asset = await _media.StoreAsync(image, userId, ct);
+            if (asset == null)
+                return PromotionResult.Rejected(InvalidImageFormat);
+
+            var previousAssetId = promotion.MediaAssetId;
+
+            promotion.MediaAssetId = asset.Id;
+            promotion.ImagePath = asset.FilePath;
+            promotion.UpdatedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync(ct);
+
+            await _audit.RecordAsync(
+                userId, userName, "replace-image", nameof(ItemPromotion), id,
+                $"{{\"mediaAssetId\":{{\"from\":{previousAssetId?.ToString(CultureInfo.InvariantCulture) ?? "null"},\"to\":{asset.Id}}}}}",
+                ct);
+            await InvalidateCacheAsync();
+
+            return new PromotionResult(true, promotion.ToDto(_imageBaseUrl));
         }
 
         // ===============================
@@ -201,7 +275,7 @@ namespace Storefront.Api.Services
                 return PromotionResult.Missing();
 
             if (promotion.Status == PromotionStatus.Archived)
-                return PromotionResult.Rejected("Promoção já está arquivada.");
+                return PromotionResult.Rejected(_localizer["Promoção já está arquivada."]);
 
             var previousStatus = promotion.Status;
 
@@ -216,9 +290,9 @@ namespace Storefront.Api.Services
             await RecordTransitionAsync(
                 promotion, previousStatus, PromotionStatus.Archived, userId, "archived", ct);
             await _audit.RecordAsync(userId, null, "archive", nameof(ItemPromotion), id, null, ct);
-            await NotifyChangedAsync();
+            await InvalidateCacheAsync();
 
-            return new PromotionResult(true, promotion.ToDto());
+            return new PromotionResult(true, promotion.ToDto(_imageBaseUrl));
         }
 
         // ===============================
@@ -242,6 +316,8 @@ namespace Storefront.Api.Services
             if (rejection != null)
                 return PromotionResult.Rejected(rejection);
 
+            var now = await ShopClock.NowAsync(_context, ct);
+
             // A new row rather than flipping the old one back: the previous run
             // keeps its own dates and history, so the two can be compared.
             var clone = new ItemPromotion
@@ -254,12 +330,17 @@ namespace Storefront.Api.Services
                 ImagePath = source.ImagePath,
                 MediaAssetId = source.MediaAssetId,
 
-                DateStart = dto.DateStart,
-                DateEnd = dto.DateEnd,
+                DateStart = Floating(dto.DateStart),
+                DateEnd = Floating(dto.DateEnd),
 
-                Status = DeriveStatus(dto.Publish, dto.DateStart, dto.DateEnd, DateTime.UtcNow),
+                Status = PromotionWindow.StatusAt(dto.Publish, dto.DateStart, dto.DateEnd, now),
                 CategoryId = source.CategoryId,
                 ProductType = source.ProductType,
+
+                // Carried from the source like the category and the artwork: the
+                // same product runs again, and whether it needs a prescription is a
+                // fact about the medicine, not about this campaign.
+                RequiresPrescription = source.RequiresPrescription,
 
                 SourcePromotionId = source.Id,
 
@@ -276,9 +357,9 @@ namespace Storefront.Api.Services
             await _audit.RecordAsync(
                 userId, userName, "reactivate", nameof(ItemPromotion), clone.Id,
                 $"{{\"sourcePromotionId\":{source.Id}}}", ct);
-            await NotifyChangedAsync();
+            await InvalidateCacheAsync();
 
-            return new PromotionResult(true, clone.ToDto());
+            return new PromotionResult(true, clone.ToDto(_imageBaseUrl));
         }
 
         // ===============================
@@ -289,7 +370,7 @@ namespace Storefront.Api.Services
                 await _context.ItemPromotions
                     .AsNoTracking()
                     .Where(p => p.Id == id)
-                    .Select(ItemPromotionMapping.ToResponseDto)
+                    .Select(_toDto)
                     .FirstOrDefaultAsync(ct));
 
         public Task<List<ItemPromotionResponseDto>> GetAllAsync(CancellationToken ct = default) =>
@@ -298,7 +379,7 @@ namespace Storefront.Api.Services
                     .AsNoTracking()
                     .Where(p => p.Status != PromotionStatus.Archived)
                     .OrderBy(p => p.DateEnd)
-                    .Select(ItemPromotionMapping.ToResponseDto)
+                    .Select(_toDto)
                     .ToListAsync(ct));
 
         public Task<PagedResultDto<ItemPromotionResponseDto>> GetByStatusAsync(
@@ -321,7 +402,7 @@ namespace Storefront.Api.Services
                     .OrderByDescending(p => p.CreatedAt)
                     .Skip((page - 1) * pageSize)
                     .Take(pageSize)
-                    .Select(ItemPromotionMapping.ToResponseDto)
+                    .Select(_toDto)
                     .ToListAsync(ct);
 
                 return Page(items, page, pageSize, totalItems);
@@ -331,11 +412,12 @@ namespace Storefront.Api.Services
         public Task<List<ItemPromotionResponseDto>> GetActiveAsync(CancellationToken ct = default) =>
             _cache.GetOrSetAsync(PromotionScope, "active:all", CacheTtl, async () =>
             {
-                var now = DateTime.UtcNow;
+                // No visitor's zone on this route: the shop's own clock.
+                var now = await ShopClock.NowAsync(_context, ct);
 
                 return await VisibleAt(now)
                     .OrderBy(p => p.DateEnd)
-                    .Select(ItemPromotionMapping.ToResponseDto)
+                    .Select(_toDto)
                     .ToListAsync(ct);
             });
 
@@ -351,7 +433,7 @@ namespace Storefront.Api.Services
 
                     return await query
                         .OrderByDescending(p => p.CreatedAt)
-                        .Select(ItemPromotionMapping.ToResponseDto)
+                        .Select(_toDto)
                         .ToListAsync(ct);
                 });
 
@@ -380,7 +462,7 @@ namespace Storefront.Api.Services
                 var items = await Sort(query, normalised.Sort)
                     .Skip((page - 1) * pageSize)
                     .Take(pageSize)
-                    .Select(ItemPromotionMapping.ToResponseDto)
+                    .Select(_toDto)
                     .ToListAsync(ct);
 
                 return Page(items, page, pageSize, totalItems);
@@ -472,38 +554,36 @@ namespace Storefront.Api.Services
         private IQueryable<ItemPromotion> VisibleAt(DateTime now) =>
             _context.ItemPromotions
                 .AsNoTracking()
-                .Where(p =>
-                    p.Status != PromotionStatus.Draft &&
-                    p.Status != PromotionStatus.Archived &&
-                    p.DateStart <= now &&
-                    p.DateEnd >= now);
+                .Where(PromotionWindow.VisibleAt(now));
 
-        private static string? ValidateWindowAndPrices(
-            decimal price, decimal priceBefore, DateTime dateStart, DateTime dateEnd)
+        private string? ValidateWindowAndPrices(
+            decimal price, decimal? priceBefore, DateTime dateStart, DateTime dateEnd)
         {
-            if (price >= priceBefore)
-                return "Preço promocional deve ser menor que o preço original.";
+            // Only meaningful when an original price was supplied: without one
+            // there is nothing to be a discount from, and the item is sold at
+            // Price alone.
+            if (priceBefore.HasValue && price >= priceBefore.Value)
+                return _localizer["Preço promocional deve ser menor que o preço original."];
 
             if (dateStart > dateEnd)
-                return "Data inicial deve ser menor ou igual à data final.";
+                return _localizer["Data inicial deve ser menor ou igual à data final."];
 
             return null;
         }
 
         /// <summary>
-        /// Turns "publish or not" plus the window into a status, so callers never
-        /// set an inconsistent one directly.
+        /// A window bound as it is stored: floating wall-clock time, no zone.
         /// </summary>
-        private static string DeriveStatus(bool publish, DateTime start, DateTime end, DateTime now)
-        {
-            if (!publish)
-                return PromotionStatus.Draft;
-
-            if (now < start) return PromotionStatus.Scheduled;
-            if (now > end) return PromotionStatus.Expired;
-
-            return PromotionStatus.Active;
-        }
+        /// <remarks>
+        /// The ticks are kept - "2026-12-01T00:00:00Z" is stored as midnight of
+        /// 1 December, as it always was - and only the kind is dropped. A value
+        /// bound with a "Z" otherwise left this request's response saying
+        /// "2026-12-01T00:00:00Z" while every later read says
+        /// "2026-12-01T00:00:00", and a browser in Brazil prints the first as
+        /// 30 November. See <see cref="ItemPromotion.DateStart"/>.
+        /// </remarks>
+        private static DateTime Floating(DateTime value) =>
+            DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
 
         private static (int Page, int PageSize) ClampPaging(int page, int pageSize) =>
             (page <= 0 ? 1 : page, pageSize is <= 0 or > 50 ? 12 : pageSize);
@@ -535,10 +615,15 @@ namespace Storefront.Api.Services
             await _context.SaveChangesAsync(ct);
         }
 
-        private async Task NotifyChangedAsync()
-        {
-            await _cache.InvalidateScopeAsync(PromotionScope);
-            await _hub.Clients.All.SendAsync("PromotionsChanged");
-        }
+        /// <summary>
+        /// Drops this process's cached promotion reads after a write.
+        /// </summary>
+        /// <remarks>
+        /// It also used to broadcast "PromotionsChanged" over SignalR so open
+        /// storefronts reloaded. That channel is gone (ADR 0009): every open tab
+        /// held a WebSocket straight to the origin. Cloudflare's copy of the public
+        /// reads is not touched here; it expires within the minute on its own.
+        /// </remarks>
+        private Task InvalidateCacheAsync() => _cache.InvalidateScopeAsync(PromotionScope);
     }
 }

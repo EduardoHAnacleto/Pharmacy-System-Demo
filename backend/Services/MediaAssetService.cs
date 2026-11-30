@@ -10,7 +10,8 @@ namespace Storefront.Api.Services
     {
         /// <summary>
         /// Stores an uploaded image and returns its asset, reusing an existing row
-        /// when the same bytes were uploaded before.
+        /// when the same bytes were uploaded before - and writing its file back
+        /// when the row has outlived it.
         /// </summary>
         /// <returns><c>null</c> when the content is not a supported image.</returns>
         Task<MediaAsset?> StoreAsync(IFormFile image, int userId, CancellationToken ct = default);
@@ -72,7 +73,14 @@ namespace Storefront.Api.Services
 
             if (existing != null)
             {
-                if (existing.IsMissing && _storage.Exists(existing.FilePath))
+                // Checked on every reuse, not only when the row is flagged: nothing
+                // sets the flag when an object is deleted from the bucket by hand,
+                // and an upload is rare enough that one HEAD request costs nothing.
+                if (!await _storage.ExistsAsync(existing.FilePath, ct))
+                {
+                    await RestoreFileAsync(existing, bytes, extension, ct);
+                }
+                else if (existing.IsMissing)
                 {
                     existing.IsMissing = false;
                     await _context.SaveChangesAsync(ct);
@@ -106,7 +114,9 @@ namespace Storefront.Api.Services
             {
                 // Two concurrent uploads of identical bytes: the unique index wins,
                 // so drop the file just written and reuse the row that landed.
-                _storage.Delete(filePath);
+                // Not the request's token: a client that hung up mid-upload
+                // must not leave the orphaned object behind.
+                await _storage.DeleteAsync(filePath, CancellationToken.None);
 
                 var winner = await _context.MediaAssets
                     .FirstOrDefaultAsync(a => a.ContentHash == contentHash, ct);
@@ -118,6 +128,46 @@ namespace Storefront.Api.Services
             }
 
             return asset;
+        }
+
+        /// <summary>
+        /// Writes an asset's file again from an identical upload, and moves every
+        /// promotion that shares the asset onto the new copy.
+        /// </summary>
+        /// <remarks>
+        /// The row outlived its file: an object deleted from the R2 bucket, a
+        /// volume restored without its uploads. Reusing the row as it stood gave
+        /// the new promotion the same dead link as the old ones.
+        /// <para>
+        /// A new key rather than the old one: Cloudflare may still hold the 404
+        /// for the old URL, and the objects are served as immutable, so a URL is
+        /// never expected to start answering differently.
+        /// </para>
+        /// <para>
+        /// Promotions are repointed before the asset row. If the second write
+        /// fails, the images already show, and the row still names the lost file,
+        /// so the next identical upload repairs it again - the reverse order would
+        /// leave a row that looks healthy and promotions that stay broken.
+        /// </para>
+        /// </remarks>
+        private async Task RestoreFileAsync(
+            MediaAsset asset, byte[] bytes, string extension, CancellationToken ct)
+        {
+            var lostPath = asset.FilePath;
+            var filePath = await _storage.WriteAsync(bytes, extension, ct);
+
+            var moved = await _context.ItemPromotions
+                .Where(p => p.MediaAssetId == asset.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.ImagePath, filePath), ct);
+
+            asset.FilePath = filePath;
+            asset.IsMissing = false;
+            await _context.SaveChangesAsync(ct);
+
+            _logger.LogWarning(
+                "Media asset {AssetId} had lost its file {LostPath}; restored from an identical upload "
+                + "as {FilePath}, and {Count} promotions moved to it.",
+                asset.Id, lostPath, filePath, moved);
         }
 
         public Task<List<MediaAsset>> ListAsync(

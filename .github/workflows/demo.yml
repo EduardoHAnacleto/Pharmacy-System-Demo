@@ -1,0 +1,79 @@
+name: Demo
+
+# This repository is the public Portfolio demo of Pharmacy-System. Upstream,
+# release.yml runs CI on every push to main, publishes the storefront-* images
+# and deploys the real shop; none of that belongs here, so this workflow takes
+# its place: the same CI (ci.yml, reusable), then the demo's own API image.
+#
+# Image names are demo-specific on purpose, so a push here can never overwrite
+# the original project's storefront-* packages. Only the API is published: the
+# demo storefront is static files on Cloudflare (see README_DEMO.md), and the
+# demo needs no migrator, its database being EF Core InMemory.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Demo API image
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ghcr.io requires a lowercase namespace; the GitHub login is mixed case.
+      - name: Resolve image name
+        id: image
+        run: |
+          owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "ref=ghcr.io/$owner/pharmacy-demo-backend" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.image.outputs.ref }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          target: api
+          # x86 only: the demo host is an x86 VM.
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=pharmacy-demo-backend
+          cache-to: type=gha,mode=max,scope=pharmacy-demo-backend

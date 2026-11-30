@@ -1,26 +1,36 @@
 name: CI
 
+# Pull requests, and every push to main through release.yml, which calls this
+# before it builds or deploys anything. Not on push to main itself: release.yml
+# runs it there, and a second copy would only race the first.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
+# Superseded runs of a pull request are cancelled; a release's never are. The
+# group names the calling workflow too, so a release's CI does not share a
+# group with - and get cancelled by - a pull request's.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every action is pinned to a full commit SHA, its release in the comment. A
+# tag can be moved to other code after the fact; a SHA cannot. Bump them
+# together, deliberately - not by a tag quietly changing underneath.
 jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "9.0.x"
 
@@ -53,9 +63,9 @@ jobs:
           dotnet ef migrations has-pending-model-changes \
             --no-build --configuration Release
 
-      # Integration tests start throwaway MySQL and Redis containers through
-      # Testcontainers, using the Docker daemon the runner already provides. They
-      # skip rather than fail where there is none.
+      # Integration tests start a throwaway MySQL 8.4 - the version production
+      # runs - through Testcontainers, on the Docker daemon the runner already
+      # provides. They skip rather than fail where there is none.
       - name: Test
         run: dotnet test --no-build --configuration Release --verbosity normal
         working-directory: backend
@@ -67,12 +77,15 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-
-      # Matches the node:20-alpine base image used by frontend/Dockerfile.
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "20"
+          persist-credentials: false
+
+      # Matches the node:22-alpine base image used by frontend/Dockerfile, and
+      # the Node the release workflow builds the Pages bundle with.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -96,30 +109,40 @@ jobs:
 
       # The Portfolio demo bundle, as Cloudflare builds it. Also checks that the
       # demo-only _headers file (iframe embedding rules) is emitted.
+      # The Portfolio demo bundle, as Cloudflare builds it: in English first,
+      # and framable by the portfolio hub (vite.config.ts rewrites the shop's
+      # "frame-ancestors 'none'" in public/_headers for the demo only).
       - name: Build (Portfolio demo)
         run: |
           npm run build-only
-          test -f dist/_headers
+          grep -q "frame-ancestors 'self' https://portfolio.example.com" dist/_headers
+          ! grep -v '^#' dist/_headers | grep -q "X-Frame-Options"
+          grep -q '<html lang="en-NZ"' dist/index.html
         env:
           VITE_DEMO_MODE: "true"
           VITE_API_BASE_URL: https://api.example.com
+          VITE_ENABLED_LOCALES: en-NZ,pt-BR
+          DEMO_FRAME_ANCESTORS: "'self' https://portfolio.example.com"
 
   e2e:
     name: E2E
-    # Pinned: ubuntu-latest now resolves to Ubuntu 26.04, and the locked
-    # Playwright (1.57) refuses to install its browsers there ("does not support
-    # chromium on ubuntu26.04-x64"). Move back to ubuntu-latest once
-    # @playwright/test is upgraded to a release that lists Ubuntu 26.04.
+    # Pinned, unlike the other jobs: this one installs a browser plus its OS
+    # packages, and Playwright supports a fixed list of distributions. When
+    # ubuntu-latest moved to 26.04, Playwright 1.57 refused it outright ("does
+    # not support chromium on ubuntu26.04-x64") and the job failed before a
+    # single test ran. Move this together with a Playwright upgrade.
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: "20"
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -142,7 +165,7 @@ jobs:
         env:
           CI: "true"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report
@@ -153,52 +176,107 @@ jobs:
     name: Compose
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # .env.example carries every key the compose files reference, with the
-      # secrets left empty. Those empty values now trip the `:?` guards, so the
-      # stacks are validated against a copy with placeholders substituted in.
-      # The copy is derived from .env.example rather than written as a fixture,
-      # so a key the example does not document stays undocumented here too.
-      - name: Fill the example with placeholders
-        run: sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=ci-placeholder/' .env.example > .env.ci
+      # Each .env.example carries every key its compose file references, with
+      # the secrets left empty. Those empty values trip the `:?` guards, so the
+      # stacks are validated against copies with placeholders substituted in.
+      # The copies are derived from the examples rather than written as
+      # fixtures, so a key an example does not document stays undocumented here
+      # too.
+      - name: Fill the examples with placeholders
+        run: |
+          sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=ci-placeholder/' .env.example > .env.ci
+          sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=ci-placeholder/' deploy/lightsail/.env.example > .env.lightsail.ci
 
       # Interpolating an undocumented variable is only fatal when it carries a
       # `:?` guard; a bare one is substituted with an empty string and compose
       # merely warns. That warning is promoted to a failure here, so every
-      # variable compose reads has to exist in .env.example whether it is
+      # variable compose reads has to exist in its .env.example whether it is
       # guarded or not.
-      - name: Validate both stacks
+      - name: Validate every stack
         run: |
           validate() {
-            local label="$1"; shift
-            if ! docker compose --env-file .env.ci "$@" config --quiet 2>compose.err; then
+            local label="$1" env_file="$2"; shift 2
+            if ! docker compose --env-file "$env_file" "$@" config --quiet 2>compose.err; then
               cat compose.err >&2
               echo "::error::$label: compose configuration is invalid"
               return 1
             fi
             if grep -q 'variable is not set' compose.err; then
               cat compose.err >&2
-              echo "::error::$label: compose reads a variable that .env.example" \
-                   "does not document; add it to .env.example"
+              echo "::error::$label: compose reads a variable that its .env.example" \
+                   "does not document; add it there"
               return 1
             fi
             echo "ok: $label"
           }
-          validate production
-          validate development -f docker-compose.yml -f docker-compose.dev.yml
-          validate test -f docker-compose.yml -f docker-compose.test.yml
-          validate demo -f docker-compose.demo.yml
+          validate production .env.ci
+          validate development .env.ci -f docker-compose.yml -f docker-compose.dev.yml
+          validate test .env.ci -f docker-compose.yml -f docker-compose.test.yml
+          # The tag is the deploy's to set (bin/release), never the .env's.
+          export IMAGE_TAG=sha-ci
+          validate lightsail .env.lightsail.ci -f deploy/lightsail/docker-compose.yml
+          # The Portfolio demo stack (docker-compose.demo.yml) needs no secrets.
+          validate demo .env.ci -f docker-compose.demo.yml
 
-      # Asserts the guards themselves still exist: the unfilled example must be
-      # rejected. Without this, dropping a `:?` would go unnoticed — every step
+      # Asserts the guards themselves still exist: the unfilled examples must be
+      # rejected. Without this, dropping a `:?` would go unnoticed - every step
       # above would keep passing, and the silent-empty-value failure that this
       # guards against would quietly come back.
-      - name: The unfilled example must be rejected
+      - name: The unfilled examples must be rejected
         run: |
           if docker compose --env-file .env.example config --quiet 2>/dev/null; then
             echo "::error::.env.example validated with its secrets empty;" \
                  "a required variable lost its ':?' guard in docker-compose.yml"
             exit 1
           fi
+          if IMAGE_TAG=sha-ci docker compose --env-file deploy/lightsail/.env.example \
+               -f deploy/lightsail/docker-compose.yml config --quiet 2>/dev/null; then
+            echo "::error::deploy/lightsail/.env.example validated with its secrets empty;" \
+                 "a required variable lost its ':?' guard"
+            exit 1
+          fi
+          # And the tag must be required, or a deploy that forgot it would run
+          # whatever `latest` happened to be.
+          if docker compose --env-file .env.lightsail.ci \
+               -f deploy/lightsail/docker-compose.yml config --quiet 2>/dev/null; then
+            echo "::error::deploy/lightsail/docker-compose.yml runs without an IMAGE_TAG"
+            exit 1
+          fi
           echo "ok: empty required variables are rejected"
+
+  deploy-scripts:
+    name: Deploy scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # They run on the server as the deploy user, with Docker at hand: a typo
+      # there is found by the first deploy, in production. ShellCheck ships
+      # with the runner image.
+      # Every level for the deploy scripts; warnings and errors for the older
+      # helpers in scripts/, whose style notes predate this check.
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck deploy/lightsail/bin/* deploy/lightsail/host/*
+          shellcheck --severity=warning scripts/*.sh
+
+      # git archive on the server keeps the mode stored in git: a script that
+      # lost its execute bit (a commit from Windows) would stop every deploy.
+      - name: Executable in git
+        run: |
+          status=0
+          for f in deploy/lightsail/bin/* deploy/lightsail/host/*; do
+            mode=$(git ls-files --stage "$f" | cut -d' ' -f1)
+            if [ "$mode" != "100755" ]; then
+              echo "::error file=$f::not executable in git (mode $mode); git update-index --chmod=+x $f"
+              status=1
+            fi
+          done
+          exit $status
