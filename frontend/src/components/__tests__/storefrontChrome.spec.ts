@@ -78,7 +78,10 @@ describe('storefront chrome', () => {
     const wrapper = await mountWithRouter(App)
     const text = wrapper.text()
 
-    expect(wrapper.find('img.navbar-logo').attributes('src')).toBe('/logo.jpg')
+    // The logo heads the offers' band on the home page (HeroBanner); the bar
+    // keeps the name only, so the brand is not on the page twice.
+    expect(wrapper.find('nav img').exists()).toBe(false)
+    expect(wrapper.find('.navbar-brand').text()).toBe('Loja de Teste')
     expect(wrapper.find('.cart-count').attributes('aria-label')).toBe('1 item no carrinho')
     expect(text).toContain('Rua das Flores, 120 · Bauru · (14) 3333-0000')
     expect(text).toContain('12.345.678/0001-90')
@@ -434,6 +437,25 @@ describe('HeroBanner', () => {
 
     expect(picture.attributes('src')).toBe('/topo.jpg')
     expect(picture.classes()).not.toContain('is-waiting')
+  })
+
+  it("puts the shop's logo at its head, in place of its picture", () => {
+    // One image of the brand: a small picture beside the large logo only
+    // repeated it.
+    const hero = heroWith({ logoUrl: '/logoFarma.jpg', heroImageUrl: '/topo.jpg' })
+
+    expect(hero.find('img.hero-logo').attributes('src')).toBe('/logoFarma.jpg')
+    expect(hero.find('img.hero-image').exists()).toBe(false)
+    expect(hero.classes()).toContain('has-logo')
+
+    // Above the title, as the first thing in the band.
+    const items = hero.findAll('.hero-layout > *').map((el) => el.classes()[0])
+    expect(items.indexOf('hero-logo')).toBeLessThan(items.indexOf('hero-title'))
+
+    // A blank logo setting is no logo: the picture stays, and no empty logo.
+    const blank = heroWith({ logoUrl: '   ' })
+    expect(blank.find('img.hero-image').exists()).toBe(true)
+    expect(blank.find('img.hero-logo').exists()).toBe(false)
   })
 
   it('falls back to the placeholder when the picture fails, and gives a new address its chance', async () => {

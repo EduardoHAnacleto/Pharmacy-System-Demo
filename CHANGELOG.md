@@ -4,6 +4,71 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Imagens inteiras na vitrine: o topo e as promoções
+
+- **As fotos das promoções aparecem inteiras** (`contain`) no quadrado do card.
+  Antes eram cortadas para preencher (`cover`): a primeira enviada em produção,
+  de 1774 × 887, perdia as duas pontas. A sobra fica na cor do card, e os cards
+  continuam todos da mesma altura. O mesmo vale para as miniaturas do carrinho.
+- **A prévia da imagem do topo no admin** usa o mesmo espaço 20:9 e o mesmo
+  `contain` da vitrine: o que o admin vê é o que o visitante vê.
+- **O espaço da imagem ao lado do título ficou largo:** 2,5 vezes a largura e
+  1,5 vez a altura de antes, em proporção 20:9. São 27,5 × 12,4 rem a partir de
+  768px e 10 × 4,5 rem no celular, nunca mais que cerca de 40% da tela.
+- **A imagem aparece inteira** (`contain`). Antes o espaço era 4:3 e cortava
+  (`cover`): de uma arte larga como a da FarmaVilmo (3,4:1) sobrava só o meio do
+  nome. O que o espaço tem a mais fica na cor da faixa.
+- A primeira oferta continua pelo menos metade visível sem rolar: 69% num
+  iPhone 14, 70% em 1280×720.
+
+### Imagens num bucket R2 com jurisdição
+
+- **`R2_JURISDICTION`** (`eu`, `fedramp` ou `us`) no `.env` da VPS, para um
+  bucket criado numa jurisdição do R2. Um bucket assim só responde no endereço
+  dela (`<id>.us.r2.cloudflarestorage.com`), e o compose montava sempre o
+  endereço padrão. O R2 respondia *Access Denied* a todo envio de imagem, e o
+  admin via só "Erro ao enviar a imagem", com chaves, bucket e domínio certos.
+  O bucket de backup declara a dele à parte, em `BACKUP_R2_JURISDICTION`: os
+  dois buckets são criados separadamente, e um pode ter jurisdição sem o outro.
+- **`R2_ACCOUNT_ID`** leva só os 32 caracteres do ID. A tela do token do R2 mostra
+  a URL do endpoint ao lado das chaves, e com a URL inteira o endereço saía
+  dobrado (`https://https://…`).
+
+### O ícone da farmácia
+
+- **A aba do navegador e a tela inicial do celular** mostram o ícone da farmácia
+  (o almofariz dourado com a folha), no lugar do logo do Vue que veio com o
+  projeto. Do mesmo desenho quadrado saem o `favicon.ico` (16, 32 e 48 px), o
+  ícone de 180 px do iPhone e os de 192 e 512 px do manifest, para o Android.
+- O manifest apontava para `logoFarma.png` dizendo que ele era um quadrado de
+  512 px. É uma faixa larga, que a tela inicial espremeria num quadrado.
+
+### Deploy: o login no GHCR com o token novo do GitHub
+
+- **O deploy parava em `docker login ghcr.io` com `denied: denied`.** Desde a
+  mudança de formato de 2026, o `GITHUB_TOKEN` dos jobs é um JWT
+  (`ghs_<app>_<header>.<payload>.<assinatura>`, uns 520 caracteres). O
+  `storefront-deploy` limpava o token deixando só letras, dígitos e `_`, para
+  tirar o BOM e o `\r` de um cliente Windows, e com isso tirava também os pontos
+  e hífens do JWT. Agora `.` e `-` ficam.
+  - Uma VPS já preparada guarda a cópia antiga do script, e o deploy só troca a
+    cópia depois de dar certo. Por isso, corrija-a uma vez à mão (o comando está
+    em `deploy/README.md`, seção 4).
+
+### Contato da loja no `.env`
+
+- **Endereço, cidade, telefone, e-mail e o local do mapa** também entram pelo
+  `.env` (`STORE_ADDRESS`, `STORE_CITY`, `STORE_PHONE`, `STORE_EMAIL`,
+  `STORE_MAP_QUERY`), como o nome e a moeda. Antes, só o admin os preenchia, e uma
+  loja nova subia sem contato nenhum, sem mapa e sem a cidade de entrega padrão.
+  - Valem só na primeira subida, com a tabela de configurações vazia; depois o
+    admin manda nelas. Numa instalação que já tem configuração, edite pelo admin.
+  - As mesmas regras do admin: um valor longo demais ou um e-mail inválido é
+    ignorado, com um aviso no log. A linha de configuração é criada mesmo assim,
+    em vez de a gravação inteira falhar e a loja subir com os padrões.
+  - `STORE_MAP_QUERY` vazio usa endereço + cidade; coordenadas
+    (`-25.4372,-54.4167`) dão o ponto exato no mapa e no link "Ver no mapa".
+
 ### Produção: Lightsail, MySQL 8.4 e deploy contínuo ([ADR 0010](docs/adr/0010-lightsail-e-deploy-continuo.md))
 
 - **A API sai de uma VPS Lightsail** (Ubuntu 24.04, 2 GB, x86), no lugar da EC2

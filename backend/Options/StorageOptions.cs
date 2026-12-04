@@ -47,8 +47,10 @@ namespace Storefront.Api.Options
     public class S3StorageOptions
     {
         /// <summary>
-        /// S3 API endpoint. For R2: <c>https://&lt;account-id&gt;.r2.cloudflarestorage.com</c>.
-        /// This is the write path only; browsers never see it.
+        /// S3 API endpoint. For R2: <c>https://&lt;account-id&gt;.r2.cloudflarestorage.com</c>,
+        /// or <c>https://&lt;account-id&gt;.&lt;jurisdiction&gt;.r2.cloudflarestorage.com</c> for
+        /// a bucket created in a jurisdiction (eu, fedramp, us), which answers on no
+        /// other. This is the write path only; browsers never see it.
         /// </summary>
         public string ServiceUrl { get; set; } = string.Empty;
 

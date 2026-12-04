@@ -28,7 +28,7 @@
               :src="item.imageUrl"
               :alt="item.name"
               class="rounded"
-              style="width: 80px; height: 80px; object-fit: cover"
+              style="width: 80px; height: 80px; object-fit: contain"
             />
 
             <div style="min-width: 0">

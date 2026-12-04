@@ -107,7 +107,10 @@ services:
       # domain, cached by Cloudflare, and never reach this host.
       Storage__Provider: S3
       Storage__PublicBaseUrl: ${R2_PUBLIC_BASE_URL:?set it in .env, see .env.example}
-      Storage__S3__ServiceUrl: https://${R2_ACCOUNT_ID:?set it in .env, see .env.example}.r2.cloudflarestorage.com
+      # A bucket created in a jurisdiction (eu, fedramp, us) answers only on its
+      # own endpoint, <id>.<jurisdiction>.r2.cloudflarestorage.com; through the
+      # default one R2 says "Access Denied". R2_JURISDICTION empty: the default.
+      Storage__S3__ServiceUrl: https://${R2_ACCOUNT_ID:?set it in .env, see .env.example}${R2_JURISDICTION:+.}${R2_JURISDICTION:-}.r2.cloudflarestorage.com
       Storage__S3__Bucket: ${R2_BUCKET:?set it in .env, see .env.example}
       Storage__S3__AccessKeyId: ${R2_ACCESS_KEY_ID:?set it in .env, see .env.example}
       Storage__S3__SecretAccessKey: ${R2_SECRET_ACCESS_KEY:?set it in .env, see .env.example}
@@ -123,6 +126,11 @@ services:
       Store__CountryCode: ${STORE_COUNTRY_CODE:-}
       Store__TimeZone: ${STORE_TIME_ZONE:-}
       Store__LogoUrl: ${STORE_LOGO_URL:-}
+      Store__Address: ${STORE_ADDRESS:-}
+      Store__City: ${STORE_CITY:-}
+      Store__MapQuery: ${STORE_MAP_QUERY:-}
+      Store__Phone: ${STORE_PHONE:-}
+      Store__Email: ${STORE_EMAIL:-}
       Store__WhatsAppNumber: ${STORE_WHATSAPP_NUMBER:-}
       Analytics__RawRetentionDays: ${ANALYTICS_RAW_RETENTION_DAYS:-90}
       # Comma-separated, first one the default; empty enables every language.

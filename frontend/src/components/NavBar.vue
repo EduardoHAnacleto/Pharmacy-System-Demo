@@ -5,13 +5,12 @@
   -->
   <nav class="navbar navbar-expand-lg bg-body-tertiary">
     <div class="container px-3 px-lg-5">
+      <!--
+        The name only. The shop's logo is large, inside the offers' band on the
+        home page (HeroBanner.vue); a 32px copy here as well put the brand on
+        the page twice, the small one too small to read.
+      -->
       <RouterLink to="/" class="navbar-brand d-flex align-items-center gap-2 me-2">
-        <img
-          v-if="settings.settings.logoUrl"
-          :src="settings.settings.logoUrl"
-          :alt="settings.settings.storeName"
-          class="navbar-logo"
-        />
         <!-- Cut with an ellipsis when the row is short: on a phone the name
              shares it with the theme and account buttons and the menu toggler. -->
         <span class="navbar-brand-name">{{ settings.settings.storeName }}</span>
@@ -132,11 +131,6 @@ const account = computed(() =>
 </script>
 
 <style scoped>
-.navbar-logo {
-  height: 32px;
-  width: auto;
-}
-
 /*
  * The name gives way first, so the account button never leaves its corner.
  * Below the desktop breakpoint the bar wraps, and it wrapped the button and

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Storefront.Api.Data;
 using Storefront.Api.Localization;
@@ -125,12 +126,61 @@ namespace Storefront.Api.Services
             if (!string.IsNullOrWhiteSpace(logoUrl))
                 settings.LogoUrl = logoUrl;
 
+            // How to reach the shop, so the contact page, the footer and the map
+            // have something to show from the first boot instead of waiting for
+            // someone to open the admin screen.
+            settings.Address = SeedText(configuration, "Store:Address", 200, logger);
+            settings.City = SeedText(configuration, "Store:City", 100, logger);
+            settings.MapQuery = SeedText(configuration, "Store:MapQuery", 200, logger);
+            settings.Phone = SeedText(configuration, "Store:Phone", 30, logger);
+
+            var email = SeedText(configuration, "Store:Email", 150, logger);
+            if (email != null && !new EmailAddressAttribute().IsValid(email))
+            {
+                logger.LogWarning(
+                    "Store:Email {Email} is not an e-mail address; left empty - set it in the admin screen.",
+                    email);
+                email = null;
+            }
+
+            settings.Email = email;
+
             settings.UpdatedAt = DateTime.UtcNow;
 
             context.StoreSettings.Add(settings);
             await context.SaveChangesAsync(ct);
 
             logger.LogInformation("Seeded store settings for {StoreName}.", settings.StoreName);
+        }
+
+        /// <summary>
+        /// A free-text setting from configuration, trimmed, or null when it is
+        /// empty or longer than the admin screen accepts.
+        /// </summary>
+        /// <remarks>
+        /// The same limits as <see cref="DTOs.Store.StoreSettingsUpdateDto"/> and
+        /// the columns behind it. A value the admin would refuse is left out with
+        /// a warning rather than stored - and rather than failing the insert of
+        /// the whole row, which would leave the shop with no settings at all.
+        /// </remarks>
+        private static string? SeedText(IConfiguration configuration, string key, int maxLength, ILogger logger)
+        {
+            var value = configuration[key]?.Trim();
+
+            if (string.IsNullOrEmpty(value))
+                return null;
+
+            if (value.Length > maxLength)
+            {
+                logger.LogWarning(
+                    "{Key} has {Length} characters, over the limit of {MaxLength}; left empty - set it in the admin screen.",
+                    key,
+                    value.Length,
+                    maxLength);
+                return null;
+            }
+
+            return value;
         }
 
         // ===============================
