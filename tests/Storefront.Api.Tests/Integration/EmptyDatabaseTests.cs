@@ -59,6 +59,11 @@ public class EmptyDatabaseTests
             ["Store:TimeZone"] = "Pacific/Auckland",
             ["Store:WhatsAppNumber"] = "6421000000",
             ["Store:LogoUrl"] = "/logoFarma.jpg",
+            ["Store:Address"] = "  12 Queen Street ",
+            ["Store:City"] = "Auckland",
+            ["Store:MapQuery"] = "-36.8485,174.7633",
+            ["Store:Phone"] = "+64 9 300 0000",
+            ["Store:Email"] = "contact@farmacia.example",
             ["AdminSeed:Username"] = "owner",
             ["AdminSeed:Password"] = "first-boot-password",
             ["AdminSeed:Email"] = "owner@example.com",
@@ -81,8 +86,44 @@ public class EmptyDatabaseTests
         Assert.Equal("6421000000", settings.WhatsAppNumber);
         Assert.Equal("/logoFarma.jpg", settings.LogoUrl);
 
+        // How to reach it, trimmed as the admin screen would store it.
+        Assert.Equal("12 Queen Street", settings.Address);
+        Assert.Equal("Auckland", settings.City);
+        Assert.Equal("-36.8485,174.7633", settings.MapQuery);
+        Assert.Equal("+64 9 300 0000", settings.Phone);
+        Assert.Equal("contact@farmacia.example", settings.Email);
+
         Assert.Equal(5, await db.Categories.CountAsync());
         Assert.Equal("owner", (await db.Users.SingleAsync()).Username);
+    }
+
+    [SkippableFact]
+    public async Task ANewShopsContact_SkipsWhatTheAdminScreenWouldRefuse_AndKeepsTheRest()
+    {
+        // A typo in the environment must not cost the shop its whole settings
+        // row: an address over the column's length would otherwise fail the
+        // insert, and the storefront would boot with the built-in defaults.
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+
+        await using var provider = Services(await _fixture.CreateFreshDatabaseAsync(), new()
+        {
+            ["Store:Name"] = "Farmacia Com Erros",
+            ["Store:Address"] = new string('x', 201),
+            ["Store:Phone"] = "(45) 3541-0000",
+            ["Store:Email"] = "not an e-mail",
+            ["Store:City"] = "   ",
+        });
+
+        await DatabaseSeeder.SeedAsync(provider);
+
+        using var scope = provider.CreateScope();
+        var settings = await scope.ServiceProvider.GetRequiredService<AppDbContext>().StoreSettings.SingleAsync();
+
+        Assert.Equal("Farmacia Com Erros", settings.StoreName);
+        Assert.Null(settings.Address);
+        Assert.Null(settings.Email);
+        Assert.Null(settings.City);
+        Assert.Equal("(45) 3541-0000", settings.Phone);
     }
 
     [SkippableTheory]

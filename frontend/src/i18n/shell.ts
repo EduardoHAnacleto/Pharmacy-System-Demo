@@ -66,7 +66,13 @@ export function webManifest(locale: SupportedLocale): string {
       display: 'standalone',
       background_color: '#ffffff',
       theme_color: '#0d6efd',
-      icons: [{ src: '/logoFarma.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
+      // The square icon, not the logo: the logo is a wide banner, which a home
+      // screen would squeeze into a square tile. 192 and 512 are the two sizes
+      // Android asks for.
+      icons: [
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      ],
     },
     null,
     2,

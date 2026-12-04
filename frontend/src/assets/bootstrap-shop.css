@@ -35,13 +35,16 @@ header.bg-dark p {
  * down (layout shift), and in the meantime the countdown strip sat at the top
  * of the card with the discount badge drawn over it. A failed image never grew.
  *
- * Square because the artwork is 600 x 600. Uploads are stored as sent, so a
- * photo of another shape is centre-cropped to fill rather than making its card
- * taller than its neighbours.
+ * Square because the bundled artwork is 600 x 600. Uploads are stored as sent,
+ * and a shop's photos come in every shape: `cover` cut a 2:1 one (1774 x 887,
+ * the first upload in production) down to its middle, the product's ends gone.
+ * `contain` shows the whole photo in its own proportions, and the card's own
+ * background fills what the square has to spare, so every card is still the
+ * same height as its neighbours.
  */
 .card-img-top {
   aspect-ratio: 1 / 1;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 footer.bg-dark {

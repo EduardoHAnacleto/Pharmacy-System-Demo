@@ -9,7 +9,8 @@
     "is it worth scrolling" before the scrolling, and after a filter it is the
     fastest way to see that something was excluded.
   -->
-  <div v-if="totalItems > 0" class="container px-4 px-lg-5 pt-2">
+  <!-- pt-1 on a phone: the first offer's half of the first screen (HeroBanner). -->
+  <div v-if="totalItems > 0" class="container px-4 px-lg-5 pt-1 pt-md-2">
     <p class="results-count m-0">
       {{ countLabel }}
       <span v-if="endingSoonLabel" class="results-count__urgent">· {{ endingSoonLabel }}</span>

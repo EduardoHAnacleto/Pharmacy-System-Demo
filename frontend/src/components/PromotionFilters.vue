@@ -1,6 +1,6 @@
 <template>
-  <section class="py-3 border-bottom bg-body-tertiary">
-    <div class="container px-4 px-lg-5">
+  <section class="filters py-3 border-bottom bg-body-tertiary">
+    <div class="container filters-inner px-4 px-lg-5">
       <!-- CATEGORIES -->
       <!--
         A row of chips rather than a <select>. Category is the one filter a
@@ -301,11 +301,58 @@ function toNumber(value: string | number): number | null {
   font-weight: 600;
 }
 
+/*
+ * Tighter on a phone, where the shop's logo in the offers' band (HeroBanner.vue)
+ * leaves less of the first screen for the first offer. After .chips on purpose: same
+ * specificity, so the later rule is the one that applies. The !important
+ * outranks Bootstrap's py-3 utility, which carries its own.
+ */
+@media (max-width: 767.98px) {
+  .filters {
+    padding-top: 0.6rem !important;
+    padding-bottom: 0.6rem !important;
+  }
+
+  .chips {
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.45rem;
+  }
+}
+
 .filter-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+/*
+ * From 768px, one row: the category chips on the left, still scrolling
+ * sideways, and the search beside them. Stacked, the two took a row each, and
+ * with the shop's logo in the offers' band that second row was the difference
+ * between the first offer on the first screen and below it.
+ */
+@media (min-width: 768px) {
+  .filters-inner {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .filters-inner > .chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+
+  .filters-inner > .filter-row {
+    flex: 0 1 24rem;
+  }
+
+  /* With no categories to show, the search has the row to itself. */
+  .filters-inner > .filter-row:only-child {
+    flex: 1 1 auto;
+  }
 }
 
 .filter-row .form-control[type='search'] {

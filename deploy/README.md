@@ -195,12 +195,17 @@ Gere cada segredo com `openssl rand -base64 48 | tr -d '/+=' | cut -c1-40`.
 | `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD` | dois segredos diferentes |
 | `JWT_SIGNING_KEY` | um segredo, 32 caracteres ou mais |
 | `STOREFRONT_ORIGIN` | `https://loja.<domínio>` |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | da seção 1.1 |
+| `R2_ACCOUNT_ID` | da seção 1.1: só os 32 caracteres do Account ID, sem `https://` nem `.r2.cloudflarestorage.com` (a URL que a tela do token mostra é montada a partir dele) |
+| `R2_JURISDICTION` | só se o bucket foi criado numa jurisdição: `eu`, `fedramp` ou `us`. Aparece no endereço do bucket no painel (`/r2/<jurisdição>/buckets/`) e ao lado do registro `img.` no DNS. Sem ela, todo envio de imagem a um bucket com jurisdição falha com *Access Denied* |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | da seção 1.1 (32 e 64 caracteres) |
 | `R2_PUBLIC_BASE_URL` | `https://img.<domínio>` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | da seção 1.3 |
 | `ADMIN_SEED_PASSWORD` | a senha do primeiro admin; apague a linha depois do primeiro login |
 | `STORE_NAME` e os outros `STORE_*` | a primeira configuração da loja, mudável depois pelo admin |
+| `STORE_ADDRESS`, `STORE_CITY`, `STORE_PHONE`, `STORE_EMAIL` | como chegar e falar com a loja: página de contato, rodapé e "Sobre" |
+| `STORE_MAP_QUERY` | o que o mapa procura; vazio usa endereço + cidade, e coordenadas (`-25.4372,-54.4167`) dão o ponto exato |
 | `BACKUP_R2_BUCKET`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY` | da seção 1.2 |
+| `BACKUP_R2_JURISDICTION` | a jurisdição do bucket de backup, se ele tiver uma; independente da `R2_JURISDICTION` das imagens. Vazio para nenhuma |
 
 O arquivo é do usuário `deploy`, com modo 600. Ele nunca vai para o git nem para
 o GitHub.
@@ -300,6 +305,21 @@ sudo -u deploy /opt/storefront/current/bin/storefront-compose exec -T db \
 
 Depois, entre no admin, crie uma promoção com imagem e confirme que a URL da
 imagem começa por `https://img.<domínio>/`.
+
+### Se o deploy parar em `docker login ghcr.io` com `denied: denied`
+
+A VPS foi preparada com um `storefront-deploy` anterior à correção do token JWT
+do GitHub (veja o CHANGELOG). Ele tira os pontos do token, e o GHCR o recusa. O
+deploy só troca o script depois de dar certo, então corrija a cópia da VPS uma
+vez:
+
+```bash
+sudo -u deploy sed -i 's|A-Za-z0-9_]/}|A-Za-z0-9._-]/}|' /opt/storefront/bin/storefront-deploy
+grep -n 'token=\${token' /opt/storefront/bin/storefront-deploy
+#   67:token=${token//[^A-Za-z0-9._-]/}
+```
+
+Depois rode de novo **Actions › Deploy** com o commit mais recente da `main`.
 
 ---
 
@@ -414,6 +434,9 @@ aws s3 sync ./images/promotions s3://storefront-images/images/promotions \
   --endpoint-url https://<account-id>.r2.cloudflarestorage.com \
   --cache-control "public, max-age=31536000, immutable"
 ```
+
+Num bucket com jurisdição, o endereço leva ela antes de `.r2`:
+`https://<account-id>.us.r2.cloudflarestorage.com`.
 
 ---
 

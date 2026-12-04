@@ -131,6 +131,11 @@ services:
       Store__CountryCode: ${STORE_COUNTRY_CODE:-}
       Store__TimeZone: ${STORE_TIME_ZONE:-}
       Store__LogoUrl: ${STORE_LOGO_URL:-}
+      Store__Address: ${STORE_ADDRESS:-}
+      Store__City: ${STORE_CITY:-}
+      Store__MapQuery: ${STORE_MAP_QUERY:-}
+      Store__Phone: ${STORE_PHONE:-}
+      Store__Email: ${STORE_EMAIL:-}
       # The exception: this one is also a live override. While it is set it wins
       # over the stored row on every read, so the number can be changed here and
       # picked up with a restart — no rebuild, and nothing baked into the bundle.

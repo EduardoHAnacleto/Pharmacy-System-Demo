@@ -86,7 +86,10 @@ if ((offsite)) && [[ -n $bucket ]]; then
   endpoint=$(env_value BACKUP_S3_ENDPOINT)
   provider=Other
   if [[ -z $endpoint ]]; then
-    endpoint="https://$(env_value R2_ACCOUNT_ID).r2.cloudflarestorage.com"
+    # The backups bucket's own jurisdiction, not the images' (R2_JURISDICTION):
+    # the two buckets are created apart, and either may sit in one.
+    jurisdiction=$(env_value BACKUP_R2_JURISDICTION)
+    endpoint="https://$(env_value R2_ACCOUNT_ID)${jurisdiction:+.$jurisdiction}.r2.cloudflarestorage.com"
     provider=Cloudflare
   fi
 

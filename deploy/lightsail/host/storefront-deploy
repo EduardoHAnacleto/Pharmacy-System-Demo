@@ -60,11 +60,14 @@ token=""
 if [[ ! -t 0 ]]; then
   IFS= read -r -t 10 token || true
 fi
-# Only what a GitHub token is made of (ghs_..., github_pat_...: letters,
-# digits, underscore). A client on Windows wraps the line in a UTF-8 BOM and a
-# \r, and logging in with those - or with them alone, for no token - fails the
-# deploy before it starts.
-token=${token//[^A-Za-z0-9_]/}
+# Only what a GitHub token is made of: letters, digits, underscores, and the
+# dots and hyphens of a JWT. The job's GITHUB_TOKEN is one since GitHub's 2026
+# format change (ghs_<app id>_<header>.<payload>.<signature>, about 520
+# characters, base64url); taking its dots out is what turned the registry
+# login into "denied". A PAT (github_pat_...) has neither. A client on Windows
+# wraps the line in a UTF-8 BOM and a \r, and logging in with those - or with
+# them alone, for no token - fails the deploy before it starts.
+token=${token//[^A-Za-z0-9._-]/}
 
 say "fetching $BRANCH from $REPO_URL"
 if [[ ! -f $ROOT/repo/HEAD ]]; then

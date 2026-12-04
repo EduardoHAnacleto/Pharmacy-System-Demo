@@ -64,7 +64,10 @@ describe('the page before the app', () => {
       start_url: '/',
       display: 'standalone',
     })
-    expect(manifest.icons[0].src).toBe('/logoFarma.png')
+    expect(manifest.icons).toEqual([
+      expect.objectContaining({ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }),
+      expect.objectContaining({ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }),
+    ])
     expect(JSON.parse(webManifest('pt-BR')).name).toBe('Promoções')
   })
 })

@@ -665,12 +665,16 @@ function clone(value: StoreSettings): StoreSettings {
 </script>
 
 <style scoped>
-/* The hero's crop (HeroBanner.vue), at a size that fits beside the button. */
+/*
+ * The hero's own space (HeroBanner.vue) - 20:9, the whole picture inside - at
+ * a size that fits beside the button: what the admin sees is what the shop
+ * shows.
+ */
 .hero-preview {
-  width: 6rem;
+  width: 10rem;
   height: auto;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+  aspect-ratio: 20 / 9;
+  object-fit: contain;
   border-radius: 0.5rem;
 }
 </style>
