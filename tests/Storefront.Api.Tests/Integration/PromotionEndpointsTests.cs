@@ -466,6 +466,13 @@ public class PromotionEndpointsTests
         Assert.Single(matched!.Items);
         Assert.Equal(marker, matched.Items[0].Name);
 
+        // Whatever the letter case typed.
+        var lower = await anonymous.GetFromJsonAsync<PagedResultDto<ItemPromotionResponseDto>>(
+            $"/api/v1/item-promotions/active?filter.search={marker.ToLowerInvariant()}");
+
+        Assert.Single(lower!.Items);
+        Assert.Equal(marker, lower.Items[0].Name);
+
         var missed = await anonymous.GetFromJsonAsync<PagedResultDto<ItemPromotionResponseDto>>(
             "/api/v1/item-promotions/active?filter.search=nada-com-esse-nome");
 

@@ -24,6 +24,7 @@ function httpError(status: number) {
 describe('auth store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    localStorage.clear()
   })
 
   afterEach(() => {
@@ -82,6 +83,78 @@ describe('auth store', () => {
 
     expect(await auth.refresh()).toBe(false)
     expect(auth.isAuthenticated).toBe(false)
+  })
+
+  it('resumes at start-up only where this browser held a session', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: session } as never)
+
+    // An anonymous visitor: no round trip, and nothing left waiting.
+    const visitor = useAuthStore()
+    expect(await visitor.resume()).toBe(false)
+    expect(visitor.initialising).toBe(false)
+    expect(post).not.toHaveBeenCalled()
+
+    // After a sign-in, a reload (a fresh store) recovers the session at start-up.
+    await visitor.login('admin', 'secret')
+    expect(localStorage.getItem('auth-session')).toBe('1')
+    expect(JSON.stringify(localStorage)).not.toContain('token')
+
+    setActivePinia(createPinia())
+    const reloaded = useAuthStore()
+    expect(await reloaded.resume()).toBe(true)
+    expect(reloaded.isAdmin).toBe(true)
+    expect(post).toHaveBeenLastCalledWith('/auth/refresh', null, { withCredentials: true })
+
+    // A logout forgets it, so the next start-up asks nothing.
+    await reloaded.logout()
+    expect(localStorage.getItem('auth-session')).toBeNull()
+  })
+
+  it('forgets the session when the cookie is no longer good', async () => {
+    localStorage.setItem('auth-session', '1')
+    vi.spyOn(api, 'post').mockRejectedValue(httpError(401))
+
+    const auth = useAuthStore()
+    expect(await auth.resume()).toBe(false)
+    expect(auth.initialising).toBe(false)
+    expect(localStorage.getItem('auth-session')).toBeNull()
+  })
+
+  it('spends the refresh cookie once when start-up and the router ask together', async () => {
+    let answer: (value: unknown) => void = () => {}
+    const post = vi
+      .spyOn(api, 'post')
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)
+    localStorage.setItem('auth-session', '1')
+
+    const auth = useAuthStore()
+    const atStartUp = auth.resume()
+    const fromGuard = auth.restore()
+    answer({ data: session })
+
+    expect(await atStartUp).toBe(true)
+    expect(await fromGuard).toBe(true)
+    expect(post).toHaveBeenCalledTimes(1)
+
+    // Once settled, a later refresh is a new exchange.
+    post.mockResolvedValue({ data: session } as never)
+    await auth.refresh()
+    expect(post).toHaveBeenCalledTimes(2)
+  })
+
+  it('works on when storage is blocked', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    vi.spyOn(api, 'post').mockResolvedValue({ data: session } as never)
+
+    const auth = useAuthStore()
+    expect(await auth.resume()).toBe(false)
+    expect(await auth.login('admin', 'secret')).toBeNull()
+    expect(auth.isAuthenticated).toBe(true)
   })
 
   it('logs out locally even when the server cannot be told', async () => {

@@ -335,6 +335,13 @@ export default {
 
     validity: 'Validity',
     status: 'Status',
+    statusLabel: {
+      Draft: 'Draft',
+      Scheduled: 'Scheduled',
+      Active: 'Active',
+      Expired: 'Expired',
+      Archived: 'Archived',
+    },
     edit: 'Edit',
     duplicate: 'Duplicate',
     archive: 'Archive',

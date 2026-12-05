@@ -176,9 +176,17 @@ export const useCartStore = defineStore('cart', {
       this.saveToStorage()
     },
 
+    /**
+     * Empties the basket, here and in localStorage.
+     *
+     * The saved copy has to go too: CartView reloads the basket from storage
+     * when it mounts, so a basket emptied only in memory came back - the order
+     * just sent, ready to be sent again - the next time the cart was opened.
+     */
     clearCart() {
       this.items = []
       this.deliveryType = 'pickup'
+      localStorage.removeItem(STORAGE_KEY)
     },
   },
 })

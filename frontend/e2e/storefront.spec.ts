@@ -140,6 +140,10 @@ async function stubAdmin(page: Page) {
   const archived = { ...promotion(3, 'Vitamina C', 19.9, 29.9), status: 'Archived' }
 
   await page.route('**/api/v1/item-promotions/all', (route) => route.fulfill({ json: live }))
+  // The admin reads its categories from its own, uncached endpoint.
+  await page.route('**/api/v1/categories', (route) =>
+    route.fulfill({ json: [{ id: 1, name: 'Genérico' }] }),
+  )
   await page.route('**/api/v1/item-promotions?*', (route) =>
     route.fulfill({
       json: { items: [archived], page: 1, pageSize: 24, totalItems: 1, hasMore: false },

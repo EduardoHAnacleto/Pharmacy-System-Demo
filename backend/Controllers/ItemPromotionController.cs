@@ -267,8 +267,17 @@ namespace Storefront.Api.Controllers
         // ===============================
         // STOREFRONT READS
         // ===============================
+        /// <summary>
+        /// Every promotion not archived, drafts and scheduled ones included: the
+        /// admin's offers table.
+        /// </summary>
+        /// <remarks>
+        /// Not <see cref="EdgeCacheableAttribute"/>, unlike the storefront's reads
+        /// around it. Its one reader is the screen that changes these promotions,
+        /// and a copy kept for 15 s by the browser (45 s by the edge) put an offer
+        /// archived a moment before back in the table, still active.
+        /// </remarks>
         [HttpGet("all")]
-        [EdgeCacheable]
         public async Task<IActionResult> GetAll(CancellationToken ct) =>
             Ok(await _promotions.GetAllAsync(ct));
 

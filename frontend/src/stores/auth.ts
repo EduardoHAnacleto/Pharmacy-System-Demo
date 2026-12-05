@@ -15,6 +15,41 @@ import type { AuthResult } from '@/types/auth'
 const WITH_REFRESH_COOKIE = { withCredentials: true } as const
 
 /**
+ * Whether this browser held a session - a flag, never the token.
+ *
+ * The refresh cookie is HttpOnly, so the page cannot see whether there is one.
+ * Asking the API on every load would cost each anonymous visitor a refused
+ * round trip; this flag lets start-up ask only where someone signed in before.
+ */
+const SESSION_HINT_KEY = 'auth-session'
+
+function rememberSession(held: boolean) {
+  try {
+    if (held) localStorage.setItem(SESSION_HINT_KEY, '1')
+    else localStorage.removeItem(SESSION_HINT_KEY)
+  } catch {
+    // Storage can be blocked; the session then lasts until a reload, as before.
+  }
+}
+
+function heldSession(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The refresh under way, shared by everyone who asks meanwhile.
+ *
+ * Start-up and the router guard can both ask at once on a reload of an admin
+ * page, and the refresh token rotates: a second exchange of the same cookie
+ * would be refused, and end the session the first had just recovered.
+ */
+let refreshing: Promise<boolean> | null = null
+
+/**
  * Authentication state.
  *
  * The access token lives in memory only. Persisting it to localStorage would
@@ -41,12 +76,14 @@ export const useAuthStore = defineStore('auth', {
       this.accessToken = result.accessToken
       this.username = result.username
       this.role = result.role
+      rememberSession(true)
     },
 
     clear() {
       this.accessToken = null
       this.username = null
       this.role = null
+      rememberSession(false)
     },
 
     /**
@@ -82,15 +119,23 @@ export const useAuthStore = defineStore('auth', {
      * Trades the refresh cookie for a new access token.
      * @returns true when a session was recovered.
      */
-    async refresh(): Promise<boolean> {
-      try {
-        const { data } = await api.post<AuthResult>('/auth/refresh', null, WITH_REFRESH_COOKIE)
-        this.apply(data)
-        return true
-      } catch {
-        this.clear()
-        return false
-      }
+    refresh(): Promise<boolean> {
+      // Cleared in a .finally() of its own rather than inside the exchange: a
+      // reaction always runs after this assignment, even if the call fails at once.
+      refreshing ??= (async () => {
+        try {
+          const { data } = await api.post<AuthResult>('/auth/refresh', null, WITH_REFRESH_COOKIE)
+          this.apply(data)
+          return true
+        } catch {
+          this.clear()
+          return false
+        }
+      })().finally(() => {
+        refreshing = null
+      })
+
+      return refreshing
     },
 
     /** Recovers a session on page load. Safe to call when not logged in. */
@@ -100,6 +145,21 @@ export const useAuthStore = defineStore('auth', {
       } finally {
         this.initialising = false
       }
+    },
+
+    /**
+     * Recovers the session at start-up, where this browser held one.
+     *
+     * Before this, only the admin's route guard restored a session, so after a
+     * reload the storefront's navbar offered "Log in" to a signed-in admin, and
+     * that led to the sign-in form - another sign-in, against a rate-limited
+     * endpoint - although the refresh cookie was still good.
+     */
+    async resume(): Promise<boolean> {
+      if (heldSession()) return this.restore()
+
+      this.initialising = false
+      return false
     },
 
     async logout() {

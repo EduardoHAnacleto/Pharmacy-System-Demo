@@ -2,6 +2,25 @@ export interface Holiday {
   date: string
   localName: string
   name: string
+
+  /**
+   * False for a holiday kept in some regions only, which `counties` then lists
+   * (ISO 3166-2 codes, such as NZ-WGN or BR-SP); true for a national one.
+   */
+  global?: boolean
+  counties?: string[] | null
+}
+
+/**
+ * Whether a holiday is kept throughout the country.
+ *
+ * A regional one says nothing about a given shop: Nager.Date lists every
+ * region's day for the country (in New Zealand, eleven provincial anniversary
+ * days a year), and the shop's settings do not say which region it is in. An
+ * absent flag counts as national, as every holiday did before the flag was read.
+ */
+export function isNationwide(holiday: Holiday): boolean {
+  return holiday.global !== false
 }
 
 /**

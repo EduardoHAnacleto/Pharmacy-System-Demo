@@ -262,7 +262,7 @@
                   <td>{{ formatDate(p.dateStart) }} — {{ formatDate(p.dateEnd) }}</td>
                   <td>
                     <span class="badge" :class="STATUS_BADGE_CLASS[p.status]">
-                      {{ STATUS_LABELS[p.status] }}
+                      {{ t(`admin.statusLabel.${p.status}`) }}
                     </span>
                   </td>
                   <td class="text-end">
@@ -453,7 +453,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   createCategory,
   deleteCategory,
-  getCategories,
+  getAdminCategories,
   renameCategory,
   type Category,
 } from '@/services/itemPromotionService'
@@ -463,7 +463,7 @@ import { MAX_IMAGE_BYTES, megabytes } from '@/utils/imageUpload'
 import { discountOf } from '@/utils/promotionPricing'
 import { broadcastLink, endingSoonForBroadcast } from '@/utils/promotionBroadcast'
 import { useSettingsStore } from '@/stores/settings'
-import { STATUS_BADGE_CLASS, STATUS_LABELS, type ItemPromotion } from '@/types/itemPromotion'
+import { STATUS_BADGE_CLASS, type ItemPromotion } from '@/types/itemPromotion'
 
 /* ======================
    ROUTER / STORE
@@ -859,7 +859,7 @@ async function remove(category: Category) {
 
 async function loadCategories() {
   try {
-    categories.value = await getCategories()
+    categories.value = await getAdminCategories()
 
     for (const category of categories.value) {
       categoryDrafts[category.id] = category.name

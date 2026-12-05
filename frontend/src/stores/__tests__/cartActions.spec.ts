@@ -41,6 +41,22 @@ describe('cart actions', () => {
     expect(cart.deliveryType).toBe('pickup')
   })
 
+  it('stays empty after a clear when the basket is reloaded, as the cart page does', () => {
+    const cart = useCartStore()
+    cart.addItem(product(1))
+    cart.setDeliveryType('delivery')
+
+    cart.clearCart()
+    expect(localStorage.getItem('cart-storage')).toBeNull()
+
+    // A fresh store, as after a reload, and the cart page's own reload.
+    setActivePinia(createPinia())
+    const reloaded = useCartStore()
+    reloaded.loadFromStorage()
+    expect(reloaded.items).toEqual([])
+    expect(reloaded.deliveryType).toBe('pickup')
+  })
+
   it("follows the shop's pickup setting", () => {
     const settings = useSettingsStore()
     settings.settings.pickupEnabled = false

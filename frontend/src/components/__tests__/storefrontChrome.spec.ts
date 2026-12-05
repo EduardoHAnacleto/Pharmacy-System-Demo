@@ -11,7 +11,8 @@ import placeholder from '@/assets/hero-placeholder.svg'
 
 const getHolidays = vi.fn()
 
-vi.mock('@/services/holidayService', () => ({
+vi.mock('@/services/holidayService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/holidayService')>()),
   getHolidays: (...args: unknown[]) => getHolidays(...args),
 }))
 
@@ -547,6 +548,54 @@ describe('ContactInfo', () => {
     // The minute ticker stops with the page.
     wrapper.unmount()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("stays open on another region's holiday, and closes on a national one the same day", async () => {
+    // Monday 30 November 2026, 12:00 in Wellington: Chatham Islands and
+    // Westland Anniversary Days, regional; the shop used to read "Closed" all day.
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-11-29T23:00:00Z'))
+    const regional = [
+      {
+        date: '2026-11-30',
+        localName: '',
+        name: 'Chatham Islands Anniversary Day',
+        global: false,
+        counties: ['NZ-CIT'],
+      },
+      {
+        date: '2026-11-30',
+        localName: '',
+        name: 'Westland Anniversary Day',
+        global: false,
+        counties: ['NZ-WTC'],
+      },
+    ]
+    getHolidays.mockResolvedValue(regional)
+    shop({
+      countryCode: 'NZ',
+      timeZone: 'Pacific/Auckland',
+      openingHours: { '1': [{ open: '08:00', close: '18:00' }] },
+    })
+
+    const open = mount(ContactView, { global: { plugins: [i18n] } })
+    await flushPromises()
+
+    expect(open.find('.badge').classes()).toContain('bg-success')
+    expect(open.text()).not.toContain('Anniversary Day')
+    open.unmount()
+
+    getHolidays.mockResolvedValue([
+      ...regional,
+      { date: '2026-11-30', localName: '', name: 'A national day', global: true, counties: null },
+    ])
+
+    const closed = mount(ContactView, { global: { plugins: [i18n] } })
+    await flushPromises()
+
+    expect(closed.find('.badge').classes()).toContain('bg-danger')
+    expect(closed.text()).toContain('A national day')
+    closed.unmount()
   })
 
   it('leaves no ticker behind when the visitor leaves before the holidays arrive', async () => {

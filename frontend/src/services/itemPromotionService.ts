@@ -58,6 +58,20 @@ export async function getCategories(): Promise<Category[]> {
   return data ?? []
 }
 
+/**
+ * The categories for the admin screen, from the admin's own endpoint.
+ *
+ * The storefront's list above is an edge-cacheable read (15 s in the browser,
+ * 45 s at the edge), right for visitors and wrong for the person editing it: a
+ * category just added was missing from the list - and from the offer form's
+ * select - when the screen re-read it straight after the save.
+ */
+export async function getAdminCategories(): Promise<Category[]> {
+  const { data } = await api.get<Category[]>('/categories')
+
+  return data ?? []
+}
+
 // ===== CATEGORY MAINTENANCE (admin) =====
 
 export async function createCategory(name: string): Promise<Category> {

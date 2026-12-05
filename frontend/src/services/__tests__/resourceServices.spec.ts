@@ -4,6 +4,7 @@ import {
   createCategory,
   deleteCategory,
   getActivePromotionsPaged,
+  getAdminCategories,
   getCategories,
   renameCategory,
 } from '@/services/itemPromotionService'
@@ -77,6 +78,17 @@ describe('itemPromotionService', () => {
       hasMore: false,
     })
     expect((await getActivePromotionsPaged(1, 12)).items).toEqual([])
+  })
+
+  it("reads the admin's categories from its own endpoint, past the storefront's cache", async () => {
+    const get = vi
+      .spyOn(api, 'get')
+      .mockResolvedValueOnce(ok([{ id: 1, name: 'Higiene' }]))
+      .mockResolvedValueOnce(ok(null))
+
+    expect(await getAdminCategories()).toEqual([{ id: 1, name: 'Higiene' }])
+    expect(await getAdminCategories()).toEqual([])
+    expect(get).toHaveBeenCalledWith('/categories')
   })
 
   it('reads and maintains categories', async () => {

@@ -45,14 +45,6 @@ export interface ItemPromotion {
   updatedAt: string | null
 }
 
-export const STATUS_LABELS: Record<PromotionStatus, string> = {
-  Draft: 'Rascunho',
-  Scheduled: 'Agendada',
-  Active: 'Ativa',
-  Expired: 'Expirada',
-  Archived: 'Arquivada',
-}
-
 export const STATUS_BADGE_CLASS: Record<PromotionStatus, string> = {
   Draft: 'bg-secondary',
   Scheduled: 'bg-info',

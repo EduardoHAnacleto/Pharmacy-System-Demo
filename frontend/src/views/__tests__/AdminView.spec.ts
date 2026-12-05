@@ -3,21 +3,21 @@ import { defineComponent, h } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import i18n from '@/i18n'
+import i18n, { DEFAULT_LOCALE, setLocale } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { usePromotionsStore } from '@/stores/promotions'
 import { useSettingsStore } from '@/stores/settings'
 import type { ItemPromotion } from '@/types/itemPromotion'
 
 const categoriesApi = {
-  getCategories: vi.fn(),
+  getAdminCategories: vi.fn(),
   createCategory: vi.fn(),
   renameCategory: vi.fn(),
   deleteCategory: vi.fn(),
 }
 
 vi.mock('@/services/itemPromotionService', () => ({
-  getCategories: (...a: unknown[]) => categoriesApi.getCategories(...a),
+  getAdminCategories: (...a: unknown[]) => categoriesApi.getAdminCategories(...a),
   createCategory: (...a: unknown[]) => categoriesApi.createCategory(...a),
   renameCategory: (...a: unknown[]) => categoriesApi.renameCategory(...a),
   deleteCategory: (...a: unknown[]) => categoriesApi.deleteCategory(...a),
@@ -129,7 +129,7 @@ describe('AdminView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     Object.values(categoriesApi).forEach((fn) => fn.mockReset())
-    categoriesApi.getCategories.mockResolvedValue([
+    categoriesApi.getAdminCategories.mockResolvedValue([
       { id: 1, name: 'Generico' },
       { id: 2, name: 'Higiene' },
     ])
@@ -166,12 +166,34 @@ describe('AdminView', () => {
     const text = wrapper.text()
     expect(text).toContain(copy('admin.missingImages', { count: 1 }))
     expect(text).toContain(copy('admin.reactivatedFrom', { id: 1 }))
-    expect(text).toContain('Rascunho')
+    expect(text).toContain(copy('admin.statusLabel.Draft'))
     expect(wrapper.findAll('img.img-thumbnail')).toHaveLength(1)
   })
 
+  it("names each status in the shop's language", async () => {
+    // The labels used to be a Portuguese table outside i18n, so the English
+    // admin read "Ativa", "Rascunho" and "Arquivada" in its Status column.
+    setLocale('en-NZ')
+    try {
+      await mountAdmin((s) => {
+        s.promotions = [
+          promotion(1),
+          promotion(2, { status: 'Draft' }),
+          promotion(3, { status: 'Scheduled' }),
+          promotion(4, { status: 'Expired' }),
+        ]
+      })
+
+      const badges = wrapper.findAll('td .badge').map((b) => b.text())
+      expect(badges).toEqual(expect.arrayContaining(['Active', 'Draft', 'Scheduled', 'Expired']))
+      expect(wrapper.text()).not.toMatch(/Ativa|Rascunho|Agendada|Expirada/)
+    } finally {
+      setLocale(DEFAULT_LOCALE)
+    }
+  })
+
   it('says so when there is nothing to list', async () => {
-    categoriesApi.getCategories.mockRejectedValue(new Error('offline'))
+    categoriesApi.getAdminCategories.mockRejectedValue(new Error('offline'))
     await mountAdmin()
 
     const text = wrapper.text()
