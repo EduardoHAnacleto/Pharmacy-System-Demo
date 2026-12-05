@@ -102,6 +102,27 @@ public class EdgeCachingTests
         Assert.True(response.Headers.CacheControl!.NoStore);
     }
 
+    [SkippableTheory]
+    [InlineData("/api/v1/item-promotions/all")]
+    [InlineData("/api/v1/categories")]
+    public async Task TheListsTheAdminScreenEdits_AreNeverStored(string url)
+    {
+        // The offers table and the categories card re-read these straight after
+        // a change; a kept copy showed an archived offer as active, and left a
+        // new category out, for up to a minute behind Cloudflare.
+        Skip.IfNot(_fixture.DockerAvailable, "Docker is not available.");
+        using var client = _fixture.CreateClient();
+
+        var token = await LoginHelper.GetAccessTokenAsync(client);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var response = await client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        Assert.False(response.Headers.CacheControl.Public);
+    }
+
     [SkippableFact]
     public async Task AnErrorFromACacheableEndpoint_IsNotCached()
     {

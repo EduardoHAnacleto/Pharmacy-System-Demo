@@ -2,6 +2,7 @@ import './assets/main.css'
 import './assets/bootstrap-shop.css'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
+import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useSettingsStore } from '@/stores/settings'
 import { useThemeStore } from '@/stores/theme'
@@ -44,5 +45,10 @@ installUnloadFlush()
 const settings = useSettingsStore()
 
 void settings.load()
+
+// An admin's session, where this browser held one, so the navbar offers Admin
+// rather than "Log in" after a reload. Not awaited either; the admin's routes
+// wait for it in the router guard, which shares the same refresh.
+void useAuthStore().resume()
 
 app.mount('#app')

@@ -337,6 +337,13 @@ export default {
 
     validity: 'Vigência',
     status: 'Status',
+    statusLabel: {
+      Draft: 'Rascunho',
+      Scheduled: 'Agendada',
+      Active: 'Ativa',
+      Expired: 'Expirada',
+      Archived: 'Arquivada',
+    },
     edit: 'Editar',
     duplicate: 'Duplicar',
     archive: 'Arquivar',

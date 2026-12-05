@@ -4,6 +4,41 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Defeitos achados pelos testes de ponta a ponta do portfólio
+
+- **O carrinho fica vazio depois do pedido.** `clearCart()` esvaziava só a
+  memória: a cópia no `localStorage` ficava, e o carrinho a recarregava ao
+  abrir. O pedido recém-enviado voltava, pronto para ser mandado de novo, por
+  até 24 horas. Agora a cópia salva também é apagada.
+- **Feriado de outra região não fecha a loja.** A página de contato tratava
+  todo feriado do país como dia fechado, os regionais inclusive. A Nova
+  Zelândia tem 11 aniversários de província por ano; no da Westland, uma loja
+  em Wellington aparecia "Fechado" o dia inteiro. Só os feriados nacionais
+  (`global`, no Nager.Date) contam agora: as configurações da loja não dizem
+  em que região ela fica.
+- **O status das ofertas no idioma da loja.** "Ativa", "Agendada", "Rascunho",
+  "Expirada" e "Arquivada" vinham de uma tabela fixa em português
+  (`STATUS_LABELS`), fora do vue-i18n, e o admin em inglês mostrava a coluna
+  Status em português. Agora são as chaves `admin.statusLabel.*`.
+- **O admin continua logado depois de recarregar a página.** Só a guarda das
+  rotas do admin restaurava a sessão. Na vitrine, a barra oferecia "Entrar" a
+  um admin com o cookie de refresh ainda válido, e o link levava a outro
+  login, num endpoint com limite de tentativas. A inicialização agora restaura
+  a sessão quando este navegador tinha uma: um sinal no `localStorage`
+  (`auth-session`), nunca o token. O visitante anônimo não faz chamada
+  nenhuma. Pedidos de refresh simultâneos dividem uma única troca, porque o
+  token rotaciona e uma segunda troca do mesmo cookie seria recusada.
+- **As listas que o admin edita não vêm de cache.** `GET /item-promotions/all`,
+  a tabela de ofertas, era uma leitura cacheável (15 s no navegador, 45 s na
+  borda). Reaberta logo depois de arquivar, a tela mostrava a oferta de volta,
+  ainda "Ativa". Ela saiu do `[EdgeCacheable]` e responde `no-store`. As
+  categorias do admin vêm de `GET /categories` (só admin, `no-store`): uma
+  categoria recém-criada faltava na lista e no select da oferta.
+- **A busca ignora maiúsculas em qualquer banco.** O MySQL já ignorava, pela
+  collation, mas o EF Core InMemory do perfil Portfolio compara letra a letra:
+  "vitamin" não achava nada, e "Vitamin" achava duas ofertas. O filtro compara
+  em minúsculas agora; no MySQL nada muda, acentos inclusive.
+
 ### Imagens inteiras na vitrine: o topo e as promoções
 
 - **As fotos das promoções aparecem inteiras** (`contain`) no quadrado do card.

@@ -478,12 +478,23 @@ namespace Storefront.Api.Services
         /// is hundreds of rows, and a MySQL full-text index would add a schema
         /// dependency for a scan that costs nothing yet. Worth revisiting if a
         /// catalogue reaches tens of thousands of rows.
+        /// <para>
+        /// The search ignores letter case by saying so, rather than by trusting
+        /// the database to: MySQL's collation already did, but EF Core InMemory -
+        /// the Portfolio profile's database - compares ordinally, and there
+        /// "vitamin" found nothing while "Vitamin" found two offers. On MySQL the
+        /// LOWER() changes nothing the LIKE could use; its collation still ignores
+        /// accents too.
+        /// </para>
         /// </remarks>
         private static IQueryable<ItemPromotion> ApplyFilter(
             IQueryable<ItemPromotion> query, PromotionFilterDto filter)
         {
             if (!string.IsNullOrEmpty(filter.Search))
-                query = query.Where(p => p.Name.Contains(filter.Search));
+            {
+                var term = filter.Search.ToLowerInvariant();
+                query = query.Where(p => p.Name.ToLower().Contains(term));
+            }
 
             if (filter.CategoryId is int categoryId)
                 query = query.Where(p => p.CategoryId == categoryId);

@@ -101,7 +101,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getHolidays, type Holiday } from '@/services/holidayService'
+import { getHolidays, isNationwide, type Holiday } from '@/services/holidayService'
 import { useSettingsStore } from '@/stores/settings'
 
 const { t } = useI18n()
@@ -192,7 +192,11 @@ const todayISO = computed(() => {
   }
 })
 
-const todayHoliday = computed(() => holidays.value.find((h) => h.date === todayISO.value))
+// National holidays only: another region's anniversary day used to close the
+// shop all day, eleven times a year in New Zealand (see isNationwide).
+const todayHoliday = computed(() =>
+  holidays.value.find((h) => h.date === todayISO.value && isNationwide(h)),
+)
 
 const isOpen = computed(() => settings.isOpenAt(now.value, Boolean(todayHoliday.value)))
 
