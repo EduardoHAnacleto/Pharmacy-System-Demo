@@ -383,4 +383,4 @@ Auckland, New Zealand.
 - 💼 <https://linkedin.com/in/eduardohipolitoanacleto>
 - 🐙 <https://github.com/EduardoHAnacleto>
 
-Licence: [MIT](LICENSE).
+Licence: all rights reserved; the source is available for evaluation only (terms in [LICENSE](LICENSE)). Production or commercial use requires a written agreement.
