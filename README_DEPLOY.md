@@ -109,12 +109,12 @@ cp .env.example .env
 
 Six variables have no default and must be filled:
 
-    MYSQL_ROOT_PASSWORD=StrongRootPassword
+    MYSQL_ROOT_PASSWORD=<random, openssl rand -hex 24>
     MYSQL_USER=storefront
-    MYSQL_PASSWORD=StrongUserPassword
+    MYSQL_PASSWORD=<random, openssl rand -hex 24>
     JWT_SIGNING_KEY=<32+ characters, openssl rand -base64 48>
     ADMIN_SEED_USERNAME=admin
-    ADMIN_SEED_PASSWORD=StrongAdminPassword
+    ADMIN_SEED_PASSWORD=<your own, 12+ characters, e.g. openssl rand -base64 18>
 
 `MYSQL_DATABASE` and `CORS_ALLOWED_ORIGINS` are required too but arrive with a
 working value; in production set `CORS_ALLOWED_ORIGINS` to the public URL of the
