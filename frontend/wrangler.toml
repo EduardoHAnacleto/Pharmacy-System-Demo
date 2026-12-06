@@ -9,6 +9,15 @@
 #
 # No 404.html is emitted on purpose: without one, Pages serves index.html for
 # unknown paths, which is the SPA fallback that nginx's try_files gave before.
-name = "storefront"
-pages_build_output_dir = "./dist"
+#
+# The hosted demo is built by Cloudflare Pages from this repository, with the
+# build command, output directory and VITE_* variables set in the dashboard
+# (PortfolioHub's deploy/README.md lists them). So this file deliberately has
+# no `pages_build_output_dir`: with it, a Git build would take this file as the
+# project's configuration instead of the dashboard's. Both wrangler commands
+# above name the directory themselves (`dist`).
+#
+# The demo's own project name: the real shop's is `storefront`, and a project
+# name is unique in a Cloudflare account.
+name = "pharmacy-demo"
 compatibility_date = "2026-11-01"

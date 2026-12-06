@@ -100,14 +100,20 @@ and `Jwt__SigningKey` (see `backend/appsettings.Portfolio.json`).
 
 The intended hosting splits the demo in two:
 
-- **API** — the `backend` service alone on a small x86 VM (e.g. EC2 t3/t3a),
-  reached only through Cloudflare Tunnel. Set `DEMO_CLIENT_IP_HEADER=CF-Connecting-IP`,
+- **API** — the `backend` service alone on a small x86 VM (a Lightsail
+  instance, beside the BarberShop demo's API), reached only through Cloudflare
+  Tunnel. Set `DEMO_CLIENT_IP_HEADER=CF-Connecting-IP`,
   `DEMO_API_PUBLIC_URL=https://pharmacy-api.<your-domain>` and
   `DEMO_CORS_ALLOWED_ORIGINS=https://pharmacy.<your-domain>`. The `Demo`
   workflow runs CI and publishes a `linux/amd64` image to
-  `ghcr.io/<owner>/pharmacy-demo-backend` on every push to `main`.
-- **Storefront** — static files on Cloudflare Pages, like the real shop's
-  (`frontend/wrangler.toml`). Build and deploy with:
+  `ghcr.io/<owner>/pharmacy-demo-backend` on every push to `main`. The server's
+  compose file and setup live in PortfolioHub's `deploy/`.
+- **Storefront** — static files on Cloudflare Pages, built by Pages itself from
+  this repository on every push to `main`: root directory `frontend`, build
+  command `npm run build`, output directory `dist`, `NODE_VERSION=22` and the
+  four variables below in the project's settings. `frontend/wrangler.toml` has
+  no `pages_build_output_dir` on purpose, so those dashboard settings apply.
+  The same build by hand:
 
   ```bash
   cd frontend
