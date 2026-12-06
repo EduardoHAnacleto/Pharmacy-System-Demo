@@ -1,23 +1,28 @@
-# Cloudflare Pages project for the storefront SPA.
+# Cloudflare configuration of the storefront SPA.
 #
-# Used by `wrangler pages dev` in the local cloud simulation
-# (scripts/cloud-local-up.ps1) and by `wrangler pages deploy` when deploying by
-# hand. Build first, with the API's public origin and the deployment's
-# languages (ENABLED_LOCALES on the API; empty for all) baked in:
+# The hosted demo is a Worker with static assets, built by Workers Builds from
+# this repository: root directory `frontend`, build command `npm run build`,
+# deploy command `npx wrangler deploy`, and the VITE_* variables as build
+# variables (PortfolioHub's deploy/README.md lists them). `wrangler deploy`
+# then uploads `dist` as configured below. By hand, the same:
 #
-#   VITE_API_BASE_URL=https://api.example.com VITE_ENABLED_LOCALES=pt-BR npm run build
+#   VITE_DEMO_MODE=true VITE_API_BASE_URL=https://pharmacy-api.example.com \
+#   VITE_ENABLED_LOCALES=en-NZ,pt-BR npm run build && npx wrangler deploy
 #
-# No 404.html is emitted on purpose: without one, Pages serves index.html for
-# unknown paths, which is the SPA fallback that nginx's try_files gave before.
+# An unknown path gets index.html with a 200 (`single-page-application`): the
+# SPA fallback that nginx's try_files gave before. `dist/_headers` (the security
+# headers, and the demo's frame-ancestors) applies to Workers static assets as
+# it did on Pages.
 #
-# The hosted demo is built by Cloudflare Pages from this repository, with the
-# build command, output directory and VITE_* variables set in the dashboard
-# (PortfolioHub's deploy/README.md lists them). So this file deliberately has
-# no `pages_build_output_dir`: with it, a Git build would take this file as the
-# project's configuration instead of the dashboard's. Both wrangler commands
-# above name the directory themselves (`dist`).
+# Deliberately not a Pages configuration: without `pages_build_output_dir`,
+# `wrangler pages dev dist` in the local cloud simulation
+# (scripts/cloud-local-up.ps1) ignores this file, as before.
 #
-# The demo's own project name: the real shop's is `storefront`, and a project
-# name is unique in a Cloudflare account.
+# The demo's own name: the real shop's project is `storefront`, and a name is
+# unique in a Cloudflare account.
 name = "pharmacy-demo"
 compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"

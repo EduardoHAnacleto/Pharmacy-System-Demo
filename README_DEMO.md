@@ -108,12 +108,13 @@ The intended hosting splits the demo in two:
   workflow runs CI and publishes a `linux/amd64` image to
   `ghcr.io/<owner>/pharmacy-demo-backend` on every push to `main`. The server's
   compose file and setup live in PortfolioHub's `deploy/`.
-- **Storefront** — static files on Cloudflare Pages, built by Pages itself from
-  this repository on every push to `main`: root directory `frontend`, build
-  command `npm run build`, output directory `dist`, `NODE_VERSION=22` and the
-  four variables below in the project's settings. `frontend/wrangler.toml` has
-  no `pages_build_output_dir` on purpose, so those dashboard settings apply.
-  The same build by hand:
+- **Storefront** — a Cloudflare Worker with static assets only, built by
+  Workers Builds from this repository on every push to `main`: Worker name
+  `pharmacy-demo`, root directory `frontend`, build command `npm run build`,
+  deploy command `npx wrangler deploy`, and `NODE_VERSION=22` plus the four
+  variables below as build variables. `frontend/wrangler.toml` says what to
+  upload (`dist`) and turns on the SPA fallback (an unknown path gets
+  `index.html` with a 200). The same build by hand:
 
   ```bash
   cd frontend
@@ -122,7 +123,7 @@ The intended hosting splits the demo in two:
   VITE_ENABLED_LOCALES=en-NZ,pt-BR \
   DEMO_FRAME_ANCESTORS="'self' https://<your-portfolio-domain>" \
   npm run build
-  npx wrangler pages deploy dist --project-name pharmacy-demo
+  npx wrangler deploy
   ```
 
   The real shop's `public/_headers` forbids framing. In the demo build only,
