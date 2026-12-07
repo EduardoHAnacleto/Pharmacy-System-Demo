@@ -5,6 +5,10 @@ admin, configured to run as a self-contained sandbox that can be embedded in a
 developer portfolio. The original project and its production setup are unchanged;
 the demo is an extra hosting environment, `Portfolio`.
 
+It is live at [pharmacy.eduardohaporthub.com](https://pharmacy.eduardohaporthub.com),
+and inside the portfolio hub at
+[eduardohaporthub.com/projects/pharmacy](https://eduardohaporthub.com/projects/pharmacy).
+
 ## What Portfolio mode does
 
 Selected with `ASPNETCORE_ENVIRONMENT=Portfolio`. Every other environment behaves
@@ -98,7 +102,7 @@ and `Jwt__SigningKey` (see `backend/appsettings.Portfolio.json`).
 
 ## Production layout
 
-The intended hosting splits the demo in two:
+The live demo is hosted in two parts:
 
 - **API** — the `backend` service alone on a small x86 VM (a Lightsail
   instance, beside the BarberShop demo's API), reached only through Cloudflare
