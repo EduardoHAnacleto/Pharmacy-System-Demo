@@ -24,8 +24,15 @@ are all data, edited from an admin screen.
 > storage of sensitive customer data. Those two constraints shaped the
 > architecture; they are not omissions.
 
+> **Try it live:** [eduardohaporthub.com/projects/pharmacy](https://eduardohaporthub.com/projects/pharmacy),
+> inside the portfolio hub, or on its own at
+> [pharmacy.eduardohaporthub.com](https://pharmacy.eduardohaporthub.com). The
+> sign-in page shows the demo admin account. No setup needed.
+>
 > **Portfolio demo:** this repository also runs as a self-contained public demo —
 > EF Core InMemory instead of MySQL, a seeded fictional shop, periodic resets.
+> Hosted, the storefront is static files on Cloudflare Workers and the API runs
+> on AWS Lightsail behind Cloudflare Tunnel. To run it locally:
 > `docker compose -f docker-compose.demo.yml up -d --build`, then open
 > http://localhost:8190. See [README_DEMO.md](README_DEMO.md).
 
@@ -340,13 +347,17 @@ Pharmacy-System-Demo
 - **Compose** — validates every stack, the production one included, against the `.env.example` files
 - **Deploy scripts** — ShellCheck, and the executable bit on the scripts that run on the VPS
 
-On every push to `main`, [`release.yml`](.github/workflows/release.yml) runs CI,
+In the original project, on every push to `main`, `release.yml` runs CI,
 publishes `storefront-backend` and `storefront-migrator` to GHCR (`sha-<commit>`),
-runs Trivy and calls [`deploy.yml`](.github/workflows/deploy.yml): the API goes to
-the VPS over SSH, with a database dump beforehand and an automatic rollback if it
-fails to start, and then the storefront goes to Pages. To go back to a version, run
-**Deploy** by hand with that version's commit. Configuration in
-[`deploy/README.md`](deploy/README.md).
+runs Trivy and calls `deploy.yml`: the API goes to the VPS over SSH, with a
+database dump beforehand and an automatic rollback if it fails to start, and then
+the storefront goes to Pages. To go back to a version, run **Deploy** by hand with
+that version's commit. Configuration in [`deploy/README.md`](deploy/README.md).
+
+This demo repository has neither workflow: it never deploys the real shop.
+[`demo.yml`](.github/workflows/demo.yml) takes their place, running the same
+`ci.yml` and then publishing the demo's own API image (see
+[README_DEMO.md](README_DEMO.md)).
 
 ---
 
